@@ -214,3 +214,93 @@ def _worker_h3_e2e_and_train(rank: int, world: int, port: int, unit_layers: int)
 def test_minimax_h3_fsdp2_ac_gate_and_adamw(unit_layers: int):
     port = _find_free_port()
     mp.spawn(_worker_h3_e2e_and_train, args=(4, port, unit_layers), nprocs=4, join=True)
+
+
+@pytest.mark.parametrize("preset", ["video_tiers", "discrete_pack", "long_tail_sp"])
+def test_minimax_h3_constructed_workloads_improve_over_v1(preset: str):
+    from torchtitan.experiments.hot_switch_relay.workload_gen import (
+        analyze_workload,
+        generate_workload,
+    )
+
+    rows = generate_workload(preset, world_size=8, steps=8, seed=2026)
+    assert len(rows) == 8
+    assert all(L % 8 == 0 and L >= 8 for row in rows for L in row)
+    st = analyze_workload(
+        rows, preset=preset, world_size=8, unit_layers=4, outlier_threshold=1.0
+    )
+    assert st.hs_v1_avg_pred_delta_pct > 5.0
+    assert st.relay_avg_pred_delta_pct < st.hs_v1_avg_pred_delta_pct
+    assert st.theo_speedup > 1.03
+    assert st.avg_moving_samples > 0.0
+
+
+def test_summarize_h3_results_markdown():
+    from torchtitan.experiments.hot_switch_relay.summarize_h3_results import (
+        build_markdown_report,
+    )
+
+    sample = {
+        "world_size": 8,
+        "gpu_name": "NVIDIA H100",
+        "dtype": "bfloat16",
+        "workload": "discrete_pack",
+        "unit_layers": 4,
+        "bwd": "v6",
+        "outlier_threshold": 1.0,
+        "warmup_steps": 2,
+        "bench_steps": 14,
+        "arch": {
+            "num_layers": 16,
+            "hidden_size": 5376,
+            "num_attention_heads": 56,
+            "attention_head_dim": 128,
+            "ffn_hidden_size": 14336,
+            "trunk_params_B": 10.48,
+        },
+        "workload_stats": {
+            "avg_tokens_per_rank": 10568,
+            "hs_v1_avg_pred_delta_pct": 28.05,
+            "relay_avg_pred_delta_pct": 8.72,
+            "imbal_reduction_pct": 68.9,
+            "theo_speedup": 1.1796,
+            "sp_size_hist": {1: 80, 2: 20, 4: 28},
+        },
+        "arms": {
+            "static": {
+                "avg_step_ms": 1000.0,
+                "tflops_per_rank": 220.0,
+                "comm_total_mb": 0.0,
+                "peak_mem_gib": 42.0,
+                "speedup_vs_v1": 1.0,
+                "gain_vs_v1_pct": 0.0,
+                "mem_overhead_gib": 0.0,
+            },
+            "relaym": {
+                "avg_step_ms": 870.0,
+                "tflops_per_rank": 252.9,
+                "comm_total_mb": 140.0,
+                "peak_mem_gib": 42.4,
+                "speedup_vs_v1": 1.1494,
+                "gain_vs_v1_pct": 14.94,
+                "realization_vs_notransfer_pct": 88.2,
+                "realization_vs_theo_pct": 83.2,
+                "mem_overhead_gib": 0.4,
+            },
+            "notransfer": {
+                "avg_step_ms": 855.0,
+                "tflops_per_rank": 257.3,
+                "comm_total_mb": 0.0,
+                "peak_mem_gib": 42.1,
+                "speedup_vs_v1": 1.1696,
+                "gain_vs_v1_pct": 16.96,
+                "mem_overhead_gib": 0.1,
+            },
+        },
+        "gate": {"passed": True},
+    }
+    md = build_markdown_report([sample])
+    assert "discrete_pack" in md
+    assert "1.1494x (+14.94%)" in md
+    assert "PASS" in md
+

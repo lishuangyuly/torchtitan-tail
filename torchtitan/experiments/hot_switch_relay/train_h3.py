@@ -107,6 +107,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--num-layers", type=int, default=None)
     p.add_argument("--unit-layers", type=int, default=None)
     p.add_argument("--sp-sizes", type=str, default=None, help="Comma-separated SP sizes, e.g. 1,2,4,8")
+    p.add_argument("--outlier-threshold", type=float, default=None, help="Override Hot-Switch outlier_threshold")
     p.add_argument("--mode", choices=("static", "split", "relaym", "relay", "notransfer"), default=None)
     p.add_argument(
         "--compare-modes",
@@ -133,6 +134,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--max-len", type=int, default=None)
     p.add_argument("--skew-gain", type=float, default=None)
     p.add_argument("--lengths-file", type=str, default=None, help="Replay custom sample lengths (JSON or lines)")
+    p.add_argument(
+        "--workload-preset",
+        choices=("video_tiers", "discrete_pack", "long_tail_sp"),
+        default=None,
+        help="Generate a built-in MiniMax H3 multimodal workload for the active world_size",
+    )
     p.add_argument("--gate", action="store_true", default=None)
     p.add_argument("--no-gate", dest="gate", action="store_false")
     p.add_argument("--dump-json", type=str, default="", help="Write rank-0 summary metrics to JSON")
@@ -272,7 +279,11 @@ def main(argv: list[str] | None = None) -> None:
 
         hs_cfg = HotSwitchConfig(
             all_possible_sp_sizes=sp_sizes,
-            outlier_threshold=float(hs_c.get("outlier_threshold", 1.3)),
+            outlier_threshold=float(
+                args.outlier_threshold
+                if args.outlier_threshold is not None
+                else hs_c.get("outlier_threshold", 1.3)
+            ),
             pack_shorts_into_long_buckets=bool(hs_c.get("pack_shorts_into_long_buckets", True)),
             solver_variant=str(hs_c.get("solver_variant", "shipping")),
             cost_model_type=str(hs_c.get("cost_model_type", "h3_flops")),
@@ -358,8 +369,19 @@ def main(argv: list[str] | None = None) -> None:
         align_mult = max(align_mult, max(sp_sizes))
 
         custom_lengths = _load_lengths_file(args.lengths_file) if args.lengths_file else None
+        if custom_lengths is None and args.workload_preset is not None:
+            from .workload_gen import generate_workload
+
+            custom_lengths = generate_workload(
+                args.workload_preset,
+                world_size=world,
+                steps=total_steps,
+                seed=2026 + ("video_tiers", "discrete_pack", "long_tail_sp").index(args.workload_preset) * 101,
+                align_multiple=align_mult,
+            )
 
         prepared = []
+        step_lengths_log: list[list[int]] = []
         for s in range(total_steps):
             exp_lens = custom_lengths[s % len(custom_lengths)] if custom_lengths else None
             lats, tgts, mods, ts = generate_h3_multimodal_microbatch(
@@ -377,6 +399,7 @@ def main(argv: list[str] | None = None) -> None:
                 modality_num=arch.modality_num,
             )
             lengths = [int(x.shape[0]) for x in lats]
+            step_lengths_log.append(lengths)
             (my, sp_local_rank, hs_stats), relay_route = _build_h3_route(
                 lengths, hs_cfg=hs_cfg, arch=arch, rank=rank, world=world, step_index=s
             )
@@ -420,11 +443,56 @@ def main(argv: list[str] | None = None) -> None:
             drain_backward_sends()
             return float(mean_loss.item())
 
+        # ── Compute pre-flight v1 Hot-Switch vs Layer Relay workload stats ─
+        from .workload_gen import analyze_workload
+
+        bench_rows = step_lengths_log[warmup_steps:] if warmup_steps < len(step_lengths_log) else step_lengths_log
+        wl_label = (
+            args.workload_preset
+            or (Path(args.lengths_file).stem if args.lengths_file else dist_name)
+        )
+        wl_stats = analyze_workload(
+            bench_rows,
+            preset=wl_label,
+            world_size=world,
+            unit_layers=unit_layers,
+            total_layers=arch.num_layers,
+            outlier_threshold=hs_cfg.outlier_threshold,
+            sp_sizes=sp_sizes,
+            arch=arch,
+            topo=relay_cfg.topo,
+            ranks_per_node=ranks_per_node,
+        )
+        if rank == 0:
+            print(
+                f"[h3-workload] name={wl_stats.preset} bench_steps={wl_stats.steps} "
+                f"tok/rank={wl_stats.avg_tokens_per_rank:.0f} "
+                f"len=[{wl_stats.min_sample_len}, {wl_stats.max_sample_len}] "
+                f"v1_pred_delta={wl_stats.hs_v1_avg_pred_delta_pct:.2f}% -> "
+                f"relay_pred_delta={wl_stats.relay_avg_pred_delta_pct:.2f}% "
+                f"(-{wl_stats.imbal_reduction_pct:.1f}%) "
+                f"theo_speedup={wl_stats.theo_speedup:.4f}x "
+                f"mov={wl_stats.avg_moving_samples:.1f} off={wl_stats.avg_off_home_pct:.1f}% "
+                f"sp_hist={wl_stats.sp_size_hist}",
+                flush=True,
+            )
+
         summary: dict[str, Any] = {
             "config": str(args.config),
+            "workload": wl_label,
             "world_size": world,
             "device": device_str,
+            "gpu_name": (
+                torch.cuda.get_device_name(device)
+                if device.type == "cuda"
+                else "cpu"
+            ),
             "dtype": dtype_str,
+            "unit_layers": unit_layers,
+            "bwd": relay_cfg.bwd,
+            "outlier_threshold": hs_cfg.outlier_threshold,
+            "warmup_steps": warmup_steps,
+            "bench_steps": len(bench_rows),
             "arch": {
                 "num_layers": arch.num_layers,
                 "hidden_size": arch.hidden_size,
@@ -433,6 +501,7 @@ def main(argv: list[str] | None = None) -> None:
                 "ffn_hidden_size": arch.ffn_hidden_size,
                 "trunk_params_B": round(arch.trunk_params() / 1e9, 4),
             },
+            "workload_stats": wl_stats.__dict__,
         }
 
         if args.compare_modes:
@@ -464,6 +533,10 @@ def main(argv: list[str] | None = None) -> None:
                         tflops_list.append(s_flops / max(dt_max, 1e-9) / 1e12 / world)
                         bytes_list.append(int(b_sum.item()))
                 avg_ms = sum(step_ms_list) / max(1, len(step_ms_list))
+                sorted_ms = sorted(step_ms_list) if step_ms_list else [0.0]
+                p50_ms = sorted_ms[len(sorted_ms) // 2]
+                p90_ms = sorted_ms[min(len(sorted_ms) - 1, int(0.9 * len(sorted_ms)))]
+                min_ms = sorted_ms[0]
                 avg_tflops = sum(tflops_list) / max(1, len(tflops_list))
                 avg_mb = (sum(bytes_list) / max(1, len(bytes_list))) / (1024.0 * 1024.0)
                 mem_gib = (
@@ -473,6 +546,10 @@ def main(argv: list[str] | None = None) -> None:
                 )
                 arm_results[mode] = {
                     "avg_step_ms": round(avg_ms, 3),
+                    "p50_step_ms": round(p50_ms, 3),
+                    "p90_step_ms": round(p90_ms, 3),
+                    "min_step_ms": round(min_ms, 3),
+                    "step_ms_list": [round(x, 3) for x in step_ms_list],
                     "tflops_per_rank": round(avg_tflops, 3),
                     "comm_total_mb": round(avg_mb, 3),
                     "peak_mem_gib": round(mem_gib, 3),
@@ -481,10 +558,57 @@ def main(argv: list[str] | None = None) -> None:
                 if rank == 0:
                     print(
                         f"[h3-arm] mode={mode:<10} bwd={relay_cfg.bwd} xfer={relay_cfg.xfer} "
-                        f"avg_step_ms={avg_ms:.2f} tflops/rank={avg_tflops:.2f} "
+                        f"avg_step_ms={avg_ms:.2f} (p50={p50_ms:.2f} p90={p90_ms:.2f}) "
+                        f"tflops/rank={avg_tflops:.2f} "
                         f"comm_MB={avg_mb:.3f} peak_mem_GiB={mem_gib:.2f} loss={last_loss:.6f}",
                         flush=True,
                     )
+            if "static" in arm_results:
+                base_ms = arm_results["static"]["avg_step_ms"]
+                base_mem = arm_results["static"]["peak_mem_gib"]
+                nt_spd = (
+                    base_ms / max(arm_results["notransfer"]["avg_step_ms"], 1e-9)
+                    if "notransfer" in arm_results
+                    else None
+                )
+                theo_spd = float(wl_stats.theo_speedup)
+                for m, rec in arm_results.items():
+                    spd = base_ms / max(rec["avg_step_ms"], 1e-9)
+                    gain_pct = (spd - 1.0) * 100.0
+                    rec["speedup_vs_v1"] = round(spd, 4)
+                    rec["gain_vs_v1_pct"] = round(gain_pct, 2)
+                    rec["mem_overhead_gib"] = round(rec["peak_mem_gib"] - base_mem, 3)
+                    if theo_spd > 1.0005:
+                        rec["realization_vs_theo_pct"] = round(
+                            ((spd - 1.0) / (theo_spd - 1.0)) * 100.0, 1
+                        )
+                    if nt_spd is not None and nt_spd > 1.0005:
+                        rec["realization_vs_notransfer_pct"] = round(
+                            ((spd - 1.0) / (nt_spd - 1.0)) * 100.0, 1
+                        )
+                if rank == 0:
+                    print(
+                        f"[h3-summary] Layer Relay vs v1 Hot-Switch (static) | "
+                        f"workload={wl_label} | theo_speedup={theo_spd:.4f}x:",
+                        flush=True,
+                    )
+                    for m, rec in arm_results.items():
+                        rz_nt = rec.get("realization_vs_notransfer_pct")
+                        rz_th = rec.get("realization_vs_theo_pct")
+                        rz_str = ""
+                        if rz_nt is not None:
+                            rz_str += f" | real/nt={rz_nt:5.1f}%"
+                        if rz_th is not None:
+                            rz_str += f" | real/theo={rz_th:5.1f}%"
+                        print(
+                            f"  {m:<10}: {rec['avg_step_ms']:8.2f} ms | "
+                            f"speedup={rec['speedup_vs_v1']:.4f}x ({rec['gain_vs_v1_pct']:+.2f}%)"
+                            f"{rz_str} | "
+                            f"tflops/rk={rec['tflops_per_rank']:.2f} | "
+                            f"comm={rec['comm_total_mb']:.2f} MB | "
+                            f"mem={rec['peak_mem_gib']:.2f} GiB ({rec['mem_overhead_gib']:+.2f})",
+                            flush=True,
+                        )
             summary["arms"] = arm_results
         else:
             # Real AdamW training loop with cosine/linear LR schedule & grad clipping

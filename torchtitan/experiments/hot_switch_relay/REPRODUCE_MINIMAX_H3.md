@@ -111,32 +111,64 @@ CUDA_VISIBLE_DEVICES="" torchrun --standalone --nproc_per_node=4 \
 
 ---
 
-### Stage 1：单机 8 卡 GPU 数值门控与方法对比复现
+### Stage 1：构造代表性多模态负载并实测 Layer Relay vs 初版 Hot-Switch（无消融）
 
-#### 1.1 8 卡 MiniMax H3（16L，适配 8×80GB GPU）多模式对比 + 5-Pass 门控
+仓库已内置可复现的 MiniMax H3 变长视频+音频+文本负载生成器（`workload_gen.py`）以及 **8 / 16 / 32 卡**预生成负载 JSON（位于 `configs/workloads/`），涵盖三类真实导致初版 Hot-Switch 残留显著长尾不均衡的场景：
+
+| 预设名称 | 负载场景与长度范围（16 steps） | 8 卡初版 Hot-Switch `pred_delta` | 8 卡 Layer Relay (`N=4`) `pred_delta` | 8 卡理论加速（vs 初版） | 激活的动态 SP |
+|---|---|---:|---:|---:|---|
+| `video_tiers` | 自然多档视频时长混合（`4.4k–16.9k`，~14.2k tok/rank） | `20.96%` | `8.13%`（**-61.2%**） | **1.1193x**（峰值 `1.3088x`） | `{1, 2}` |
+| `discrete_pack` | 高清视频 2-vs-1 离散装桶（`6.4k–18.6k`，~10.6k tok/rank） | `28.05%` | `8.72%`（**-68.9%**） | **1.1796x**（峰值 `1.3119x`） | `{1, 2, 4}` |
+| `long_tail_sp` | 超长高清长尾突发（`7.2k–35.8k`，~10.4k tok/rank） | `10.67%`（32 卡 `33.39%`） | `3.49%`（32 卡 `16.61%`） | **1.0652x**（32 卡 **1.1425x**） | `{1, 2, 4, 8}` |
+
+#### 1.1 一键运行全部构造负载并生成 Markdown 对比报告（推荐）
+
+脚本会自动检测单机/多机总卡数与显存（单卡 ≥130GB 或 ≥16 卡自动使用 50 层 33B `minimax_h3_33b.toml`，8×80GB 自动使用 16 层完整宽度 `minimax_h3_8gpu.toml`），对每组负载依次运行 `static`（初版 Hot-Switch）、`relaym`（Layer Relay `v6`）、`notransfer`（理论无通信上界）与 5-pass 门控，最终自动汇总输出 `results/h3_vs_v1_<W>gpu/h3_vs_v1_report.md`：
+
+```bash
+# 单机 8 卡直接运行（自动选型 + 3 组负载 + 5-pass 门控 + 自动生成报告）
+bash torchtitan/experiments/hot_switch_relay/scripts/run_h3_vs_v1.sh
+
+# 如需指定完整 50 层 33B 或自定义参数：
+CONFIG=torchtitan/experiments/hot_switch_relay/configs/minimax_h3_33b.toml \
+  UNIT_LAYERS=4 WARMUP=2 STEPS=14 \
+  bash torchtitan/experiments/hot_switch_relay/scripts/run_h3_vs_v1.sh
+
+# 多机（例如 2 节点 × 8 卡 = 16 卡，或 4 节点 × 8 卡 = 32 卡）：
+NNODES=2 NODE_RANK=${NODE_RANK} MASTER_ADDR=${MASTER_ADDR} MASTER_PORT=29500 \
+  bash torchtitan/experiments/hot_switch_relay/scripts/run_h3_vs_v1.sh
+```
+
+#### 1.2 为任意卡数生成 / 预分析自定义负载
+
+```bash
+# 预分析并生成 64 卡负载（无需 GPU，1 秒出结果）
+python3 -m torchtitan.experiments.hot_switch_relay.workload_gen \
+  --world-size 64 --preset all --steps 16 --unit-layers 4 --outlier-threshold 1.0 \
+  --out-dir torchtitan/experiments/hot_switch_relay/configs/workloads
+```
+
+也可以直接用 `--workload-preset` 在 `train_h3.py` 中按当前 `WORLD_SIZE` 现场生成并测试单组负载：
 
 ```bash
 torchrun --standalone --nproc_per_node=8 \
   -m torchtitan.experiments.hot_switch_relay.train_h3 \
   --config torchtitan/experiments/hot_switch_relay/configs/minimax_h3_8gpu.toml \
-  --compare-modes static,split,relaym,notransfer \
-  --bwd v6 --gate --dump-json results/h3_8gpu_compare.json
+  --lengths-file torchtitan/experiments/hot_switch_relay/configs/workloads/h3_workload_8gpu_discrete_pack.json \
+  --outlier-threshold 1.0 --unit-layers 4 --bwd v6 \
+  --compare-modes static,relaym,notransfer --warmup 2 --steps 14 \
+  --gate --dump-json results/h3_discrete_pack.json
 ```
 
-#### 1.2 8 卡完整 33B MiniMax H3（50L，适配 8×180GB+ B200/B300）训练与对比
+#### 1.3 单机 8 卡完整 33B 真实 AdamW 训练循环（适配 8×180GB+ B200/B300）
 
 ```bash
-# 多模式性能对比（static vs relaym vs notransfer 上界）
-torchrun --standalone --nproc_per_node=8 \
-  -m torchtitan.experiments.hot_switch_relay.train_h3 \
-  --config torchtitan/experiments/hot_switch_relay/configs/minimax_h3_33b.toml \
-  --compare-modes static,relaym,notransfer \
-  --gate --dump-json results/h3_33b_8gpu_compare.json
-
 # 真实 AdamW 训练（带 warmup + cosine LR + grad clip + TFLOP/s 统计）
 torchrun --standalone --nproc_per_node=8 \
   -m torchtitan.experiments.hot_switch_relay.train_h3 \
   --config torchtitan/experiments/hot_switch_relay/configs/minimax_h3_33b.toml \
+  --lengths-file torchtitan/experiments/hot_switch_relay/configs/workloads/h3_workload_8gpu_video_tiers.json \
+  --outlier-threshold 1.0 --unit-layers 4 \
   --mode relaym --warmup 2 --steps 20 --dump-json results/h3_33b_train.json
 ```
 
