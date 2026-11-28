@@ -1,0 +1,615 @@
+# Copyright (c) Meta Platforms, Inc. and affiliates.
+# Copyright (c) Kuaishou Technology and affiliates.
+# All rights reserved.
+#
+# This source code is licensed under the BSD-style license found in the
+# LICENSE file in the root directory of this source tree.
+
+"""TOML-driven MiniMax H3 training & experiment runner (portable, zero internal deps).
+
+Supports:
+- Real AdamW + cosine/warmup training loop with gradient clipping and step metrics
+  (``step_ms``, ``tokens/s``, ``TFLOP/s/GPU``, ``max_mem_gib``, ``comm_MB``)
+- Multi-arm comparison on identical weights & batches (``--compare-modes static,split,relaym,notransfer``)
+- Built-in 5-pass numerical gate (``--gate``)
+- Synthetic multi-modal packed length distributions or custom length traces (``--lengths-file``)
+- Both GPU/NCCL (BF16 + FSDP2 + AC) and CPU/Gloo smoke execution
+
+Example (CPU/Gloo 4-rank smoke):
+    CUDA_VISIBLE_DEVICES="" torchrun --standalone --nproc_per_node=4 \
+      -m torchtitan.experiments.hot_switch_relay.train_h3 \
+      --config torchtitan/experiments/hot_switch_relay/configs/minimax_h3_cpu_smoke.toml \
+      --compare-modes static,split,relaym,notransfer --gate
+
+Example (GPU/NCCL 8-card MiniMax H3):
+    torchrun --standalone --nproc_per_node=8 \
+      -m torchtitan.experiments.hot_switch_relay.train_h3 \
+      --config torchtitan/experiments/hot_switch_relay/configs/minimax_h3_8gpu.toml \
+      --compare-modes static,relaym,notransfer --gate
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import time
+import tomllib
+from pathlib import Path
+from typing import Any
+
+import torch
+import torch.distributed as dist
+
+from .comm import COMM, RUNTIME, drain_backward_sends
+from .config import HotSwitchConfig, RelayConfig, validate_hot_switch_config
+from .gate import run_relay_gate
+from .h3_model import (
+    H3ArchConfig,
+    H3OmniModel,
+    apply_fsdp_to_h3_model,
+    compute_hot_switch_mse_loss,
+    generate_h3_multimodal_microbatch,
+    h3_cost_ql,
+    h3_step_flops,
+    install_h3_relay,
+    shard_h3_local_batch,
+)
+from .hot_switch_solver import (
+    assignments_to_groups,
+    compute_hot_switch_stats,
+    compute_per_sample_weight,
+    hot_switch_solve,
+)
+from .sp_groups import HotSwitchSPManager
+
+
+def load_toml_config(path: str | Path) -> dict[str, Any]:
+    with open(path, "rb") as f:
+        return tomllib.load(f)
+
+
+def _load_lengths_file(path: str) -> list[list[int]]:
+    """Load per-step sample length lists from a JSON or whitespace-separated text file."""
+    p = Path(path)
+    txt = p.read_text(encoding="utf-8").strip()
+    if p.suffix == ".json" or txt.startswith("["):
+        obj = json.loads(txt)
+        if obj and isinstance(obj[0], int):
+            return [[int(x) for x in obj]]
+        return [[int(x) for x in row] for row in obj]
+    rows: list[list[int]] = []
+    for line in txt.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        rows.append([int(x) for x in line.replace(",", " ").split()])
+    return rows
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    p = argparse.ArgumentParser(
+        description="Portable MiniMax H3 + Hot-Switch v1 + Layer Relay Trainer & Benchmark"
+    )
+    p.add_argument(
+        "--config",
+        type=str,
+        default=str(
+            Path(__file__).resolve().parent / "configs" / "minimax_h3_cpu_smoke.toml"
+        ),
+        help="Path to MiniMax H3 TOML config file",
+    )
+    # Optional CLI overrides on top of TOML
+    p.add_argument("--device", choices=("cpu", "cuda"), default=None)
+    p.add_argument("--backend", choices=("gloo", "nccl"), default=None)
+    p.add_argument("--dtype", choices=("float32", "bfloat16"), default=None)
+    p.add_argument("--num-layers", type=int, default=None)
+    p.add_argument("--unit-layers", type=int, default=None)
+    p.add_argument("--sp-sizes", type=str, default=None, help="Comma-separated SP sizes, e.g. 1,2,4,8")
+    p.add_argument("--mode", choices=("static", "split", "relaym", "relay", "notransfer"), default=None)
+    p.add_argument(
+        "--compare-modes",
+        type=str,
+        default=None,
+        help="Comma-separated relay modes to benchmark on identical steps (disables optimizer step between arms)",
+    )
+    p.add_argument("--policy", choices=("sendfirst", "localfirst"), default=None)
+    p.add_argument("--bwd", choices=("v5", "v6"), default=None)
+    p.add_argument("--xfer", choices=("native", "bf16", "fp8"), default=None)
+    p.add_argument("--topo", action="store_true", default=None)
+    p.add_argument("--no-topo", dest="topo", action="store_false")
+    p.add_argument("--sel", action="store_true", default=None)
+    p.add_argument("--sel-cfg", type=str, default=None)
+    p.add_argument("--fsdp", action="store_true", default=None)
+    p.add_argument("--no-fsdp", dest="fsdp", action="store_false")
+    p.add_argument("--ac", action="store_true", default=None)
+    p.add_argument("--no-ac", dest="ac", action="store_false")
+    p.add_argument("--prefetch-depth", type=int, default=None)
+    p.add_argument("--steps", type=int, default=None)
+    p.add_argument("--warmup", type=int, default=None)
+    p.add_argument("--num-samples", type=int, default=None)
+    p.add_argument("--min-len", type=int, default=None)
+    p.add_argument("--max-len", type=int, default=None)
+    p.add_argument("--skew-gain", type=float, default=None)
+    p.add_argument("--lengths-file", type=str, default=None, help="Replay custom sample lengths (JSON or lines)")
+    p.add_argument("--gate", action="store_true", default=None)
+    p.add_argument("--no-gate", dest="gate", action="store_false")
+    p.add_argument("--dump-json", type=str, default="", help="Write rank-0 summary metrics to JSON")
+    p.add_argument("--seed", type=int, default=None)
+    return p.parse_args(argv)
+
+
+def _sync(device: torch.device) -> None:
+    if device.type == "cuda":
+        torch.cuda.synchronize(device)
+
+
+def _build_h3_route(
+    lengths: list[int],
+    *,
+    hs_cfg: HotSwitchConfig,
+    arch: H3ArchConfig,
+    rank: int,
+    world: int,
+    step_index: int,
+) -> tuple[Any, dict[str, Any]]:
+    if hs_cfg.cost_model_type == "h3_flops":
+        q, l = h3_cost_ql(arch)
+        flops = compute_per_sample_weight(lengths, cost_model_type="quadratic", q=q, l=l)
+        cost_meta = {"type": "quadratic", "q": q, "l": l}
+    else:
+        flops = compute_per_sample_weight(
+            lengths,
+            cost_model_type=hs_cfg.cost_model_type,
+            q=hs_cfg.cost_q,
+            l=hs_cfg.cost_l,
+        )
+        cost_meta = {
+            "type": hs_cfg.cost_model_type,
+            "q": hs_cfg.cost_q,
+            "l": hs_cfg.cost_l,
+        }
+
+    assignments = hot_switch_solve(
+        lengths=lengths,
+        flops=flops,
+        dp_world_size=world,
+        all_possible_sp_sizes=hs_cfg.all_possible_sp_sizes,
+        num_heads=arch.num_attention_heads,
+        outlier_threshold=hs_cfg.outlier_threshold,
+        pack_shorts_into_long_buckets=hs_cfg.pack_shorts_into_long_buckets,
+        usp_ulysses_degree=hs_cfg.usp_ulysses_degree,
+        solver_variant=hs_cfg.solver_variant,
+        skew_gain=hs_cfg.skew_gain,
+    )
+    my = assignments[rank]
+    groups = assignments_to_groups(assignments)
+    stats = compute_hot_switch_stats(
+        assignments, lengths, flops, outlier_threshold=hs_cfg.outlier_threshold
+    )
+    # Local SP rank within my C5-aligned group
+    sp_local_rank = rank % my.sp_size
+    relay_route = {
+        "key": (step_index, 0),
+        "groups": groups,
+        "cost": {i: float(flops[i]) for i in range(len(lengths))},
+        "tokens": {i: int(lengths[i]) for i in range(len(lengths))},
+        "local_order": list(my.sample_indices),
+        "cost_model": cost_meta,
+    }
+    return (my, sp_local_rank, stats), relay_route
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = parse_args(argv)
+    cfg = load_toml_config(args.config)
+
+    job_c = cfg.get("job", {})
+    mod_c = cfg.get("model", {})
+    par_c = cfg.get("parallelism", {})
+    hs_c = cfg.get("hot_switch", {})
+    rel_c = cfg.get("relay", {})
+    dat_c = cfg.get("data", {})
+    trn_c = cfg.get("training", {})
+
+    device_str = args.device or job_c.get("device", "cpu")
+    backend = args.backend or job_c.get("backend", "gloo" if device_str == "cpu" else "nccl")
+    dtype_str = args.dtype or job_c.get("dtype", "bfloat16" if device_str == "cuda" else "float32")
+    seed = int(args.seed if args.seed is not None else job_c.get("seed", 42))
+
+    dist.init_process_group(backend=backend)
+    try:
+        rank = dist.get_rank()
+        world = dist.get_world_size()
+        if device_str == "cuda":
+            local_rank = int(os.environ.get("LOCAL_RANK", rank % max(1, torch.cuda.device_count())))
+            torch.cuda.set_device(local_rank)
+            device = torch.device("cuda", local_rank)
+        else:
+            device = torch.device("cpu")
+
+        input_dtype = torch.bfloat16 if dtype_str == "bfloat16" else torch.float32
+
+        # ── Build MiniMax H3 architecture config ──────────────────────────
+        arch = H3ArchConfig(
+            num_layers=int(args.num_layers if args.num_layers is not None else mod_c.get("num_layers", 50)),
+            hidden_size=int(mod_c.get("hidden_size", 5376)),
+            num_attention_heads=int(mod_c.get("num_attention_heads", 56)),
+            attention_head_dim=int(mod_c.get("attention_head_dim", 128)),
+            ffn_hidden_size=int(mod_c.get("ffn_hidden_size", 14336)),
+            time_embed_dim=int(mod_c.get("time_embed_dim", 2688)),
+            modality_num=int(mod_c.get("modality_num", 3)),
+            norm_eps=float(mod_c.get("norm_eps", 1e-5)),
+            qk_norm_eps=float(mod_c.get("qk_norm_eps", 1e-5)),
+            rope_theta=float(mod_c.get("rope_theta", 10000.0)),
+            in_channels=int(mod_c.get("in_channels", 64)),
+            out_channels=int(mod_c.get("out_channels", 64)),
+            is_causal=bool(mod_c.get("is_causal", False)),
+        )
+
+        # ── Hot-Switch config & SP ProcessGroup manager ───────────────────
+        if args.sp_sizes is not None:
+            sp_sizes = [int(x) for x in args.sp_sizes.split(",") if x.strip()]
+        else:
+            sp_sizes = [int(x) for x in hs_c.get("all_possible_sp_sizes", [1, 2, 4, 8])]
+        # Clamp to world_size so a single config works seamlessly on smaller clusters
+        sp_sizes = sorted({s for s in sp_sizes if s <= world and world % s == 0 and arch.num_attention_heads % s == 0})
+        if not sp_sizes:
+            sp_sizes = [1]
+
+        validate_hot_switch_config(
+            use_packing=True,
+            cp_degree=1,
+            all_possible_sp_sizes=sp_sizes,
+            dp_degree=world,
+        )
+        sp_mgr = HotSwitchSPManager(
+            all_possible_sp_sizes=sp_sizes,
+            dp_world_size=world,
+            backend=backend,
+        )
+
+        hs_cfg = HotSwitchConfig(
+            all_possible_sp_sizes=sp_sizes,
+            outlier_threshold=float(hs_c.get("outlier_threshold", 1.3)),
+            pack_shorts_into_long_buckets=bool(hs_c.get("pack_shorts_into_long_buckets", True)),
+            solver_variant=str(hs_c.get("solver_variant", "shipping")),
+            cost_model_type=str(hs_c.get("cost_model_type", "h3_flops")),
+            skew_gain=float(args.skew_gain if args.skew_gain is not None else hs_c.get("skew_gain", 0.0)),
+        )
+
+        # ── Build model & install Layer Relay + FSDP2 + AC ────────────────
+        use_fsdp = bool(args.fsdp if args.fsdp is not None else par_c.get("fsdp", True))
+        use_ac = bool(args.ac if args.ac is not None else par_c.get("activation_checkpointing", True))
+        prefetch_depth = int(
+            args.prefetch_depth
+            if args.prefetch_depth is not None
+            else par_c.get("fsdp_prefetch_depth", 1)
+        )
+        zero_missing = bool(par_c.get("zero_missing_grads", True))
+        ranks_per_node = int(par_c.get("ranks_per_node", min(world, 8)))
+
+        unit_layers = int(args.unit_layers if args.unit_layers is not None else rel_c.get("n_layers", 2))
+        relay_mode = args.mode or str(rel_c.get("mode", "relaym"))
+        relay_cfg = RelayConfig(
+            enabled=bool(rel_c.get("enabled", True)),
+            mode=relay_mode,
+            n_layers=unit_layers,
+            policy=args.policy or str(rel_c.get("policy", "sendfirst")),
+            bwd=args.bwd or str(rel_c.get("bwd", "v6")),
+            xfer=args.xfer or str(rel_c.get("xfer", "native")),
+            topo=bool(args.topo if args.topo is not None else rel_c.get("topo", True)),
+            ranks_per_node=ranks_per_node,
+            no_swap=bool(rel_c.get("no_swap", False)),
+            sel=bool(args.sel if args.sel is not None else rel_c.get("sel", False)),
+            sel_cfg=args.sel_cfg if args.sel_cfg is not None else str(rel_c.get("sel_cfg", "")),
+            inc_hist=bool(rel_c.get("inc_hist", False)),
+            nccl_ctas=str(rel_c.get("nccl_ctas", "0")),
+            fsdp_prefetch_depth=prefetch_depth,
+            log_plan=bool(rel_c.get("log_plan", True)),
+        )
+
+        torch.manual_seed(seed)
+        model = H3OmniModel(arch).to(device=device)
+        if not use_fsdp and input_dtype == torch.bfloat16:
+            model = model.to(dtype=torch.bfloat16)
+        if use_ac:
+            model.enable_activation_checkpointing(True)
+
+        install_h3_relay(model, n_layers=unit_layers, config=relay_cfg)
+
+        if use_fsdp:
+            from torch.distributed.device_mesh import init_device_mesh
+
+            mesh = init_device_mesh(device_str, (world,))
+            apply_fsdp_to_h3_model(
+                model,
+                dp_mesh=mesh,
+                param_dtype=input_dtype,
+                reduce_dtype=torch.float32,
+                reshard_after_forward=bool(par_c.get("reshard_after_forward", True)),
+                prefetch_depth=prefetch_depth,
+                zero_missing_grads=zero_missing,
+            )
+
+        if rank == 0:
+            q_c, l_c = h3_cost_ql(arch)
+            print(
+                f"[h3] config={Path(args.config).name} world={world} device={device_str} "
+                f"dtype={dtype_str} fsdp={use_fsdp} ac={use_ac} prefetch={prefetch_depth}\n"
+                f"[h3] arch: L={arch.num_layers} (unit N={unit_layers}) H={arch.hidden_size} "
+                f"attn={arch.num_attention_heads}x{arch.attention_head_dim} (inner={arch.attn_inner}) "
+                f"ffn={arch.ffn_hidden_size} time_dim={arch.time_embed_dim} mod={arch.modality_num} "
+                f"trunk_params={arch.trunk_params() / 1e9:.3f}B cost_ql=({q_c:.3e}, {l_c:.1f}) "
+                f"sp_sizes={sp_sizes}",
+                flush=True,
+            )
+
+        # ── Prepare deterministic micro-batches ───────────────────────────
+        warmup_steps = int(args.warmup if args.warmup is not None else trn_c.get("warmup_steps", 1))
+        train_steps = int(args.steps if args.steps is not None else trn_c.get("steps", 5))
+        total_steps = warmup_steps + train_steps
+        num_samples = int(args.num_samples if args.num_samples is not None else dat_c.get("num_samples", 16))
+        min_len = int(args.min_len if args.min_len is not None else dat_c.get("min_len", 64))
+        max_len = int(args.max_len if args.max_len is not None else dat_c.get("max_len", 1024))
+        dist_name = str(dat_c.get("distribution", "lognormal"))
+        align_mult = int(dat_c.get("align_multiple", max(sp_sizes)))
+        align_mult = max(align_mult, max(sp_sizes))
+
+        custom_lengths = _load_lengths_file(args.lengths_file) if args.lengths_file else None
+
+        prepared = []
+        for s in range(total_steps):
+            exp_lens = custom_lengths[s % len(custom_lengths)] if custom_lengths else None
+            lats, tgts, mods, ts = generate_h3_multimodal_microbatch(
+                num_samples=len(exp_lens) if exp_lens else num_samples,
+                in_channels=arch.in_channels,
+                out_channels=arch.out_channels,
+                min_len=min_len,
+                max_len=max_len,
+                distribution=dist_name,
+                explicit_lengths=exp_lens,
+                seed=seed + s,
+                device=device,
+                dtype=input_dtype,
+                align_multiple=align_mult,
+                modality_num=arch.modality_num,
+            )
+            lengths = [int(x.shape[0]) for x in lats]
+            (my, sp_local_rank, hs_stats), relay_route = _build_h3_route(
+                lengths, hs_cfg=hs_cfg, arch=arch, rank=rank, world=world, step_index=s
+            )
+            local_batch = shard_h3_local_batch(
+                lats,
+                tgts,
+                mods,
+                ts,
+                local_indices=my.sample_indices,
+                sp_size=my.sp_size,
+                sp_local_rank=sp_local_rank,
+            )
+            s_total = sum(lengths)
+            s2 = sum(L * L for L in lengths)
+            # Forward + backward ≈ 3 * forward FLOPs (4x with full AC recompute)
+            step_flops = (4.0 if use_ac else 3.0) * h3_step_flops(arch, arch.num_layers, s_total, s2)
+            prepared.append((local_batch, relay_route, hs_stats, s_total, step_flops))
+
+        def _zero_grads():
+            for p in model.parameters():
+                p.grad = None
+
+        def _fwd_bwd(local_batch, relay_route) -> float:
+            preds = model(
+                local_batch.latents,
+                local_batch.positions,
+                local_batch.modality_ids,
+                local_batch.timesteps,
+                sample_lengths=local_batch.sample_lengths,
+                padded_lengths=local_batch.padded_lengths,
+                sp_size=local_batch.sp_size,
+                relay_route=relay_route,
+            )
+            bwd_loss, mean_loss = compute_hot_switch_mse_loss(
+                preds,
+                local_batch.targets,
+                local_batch.valid_mask,
+                fsdp_averages_grads=use_fsdp,
+            )
+            bwd_loss.backward()
+            drain_backward_sends()
+            return float(mean_loss.item())
+
+        summary: dict[str, Any] = {
+            "config": str(args.config),
+            "world_size": world,
+            "device": device_str,
+            "dtype": dtype_str,
+            "arch": {
+                "num_layers": arch.num_layers,
+                "hidden_size": arch.hidden_size,
+                "num_attention_heads": arch.num_attention_heads,
+                "attention_head_dim": arch.attention_head_dim,
+                "ffn_hidden_size": arch.ffn_hidden_size,
+                "trunk_params_B": round(arch.trunk_params() / 1e9, 4),
+            },
+        }
+
+        if args.compare_modes:
+            # Multi-arm benchmark on identical weights & batches (no optimizer update between arms)
+            modes = [m.strip() for m in args.compare_modes.split(",") if m.strip()]
+            arm_results: dict[str, Any] = {}
+            for mode in modes:
+                RUNTIME.mode = mode
+                RUNTIME.plan_cache.clear()
+                if device.type == "cuda":
+                    torch.cuda.reset_peak_memory_stats(device)
+                step_ms_list, tflops_list, bytes_list = [], [], []
+                last_loss = 0.0
+                for s, (lb, rr, _hs, s_tok, s_flops) in enumerate(prepared):
+                    _zero_grads()
+                    dist.barrier()
+                    _sync(device)
+                    t0 = time.perf_counter()
+                    last_loss = _fwd_bwd(lb, rr)
+                    _sync(device)
+                    dt_s = time.perf_counter() - t0
+                    t_max = torch.tensor([dt_s], device=device, dtype=torch.float64)
+                    dist.all_reduce(t_max, op=dist.ReduceOp.MAX)
+                    b_sum = torch.tensor([COMM.bytes_sent], device=device, dtype=torch.int64)
+                    dist.all_reduce(b_sum, op=dist.ReduceOp.SUM)
+                    if s >= warmup_steps:
+                        dt_max = float(t_max.item())
+                        step_ms_list.append(dt_max * 1e3)
+                        tflops_list.append(s_flops / max(dt_max, 1e-9) / 1e12 / world)
+                        bytes_list.append(int(b_sum.item()))
+                avg_ms = sum(step_ms_list) / max(1, len(step_ms_list))
+                avg_tflops = sum(tflops_list) / max(1, len(tflops_list))
+                avg_mb = (sum(bytes_list) / max(1, len(bytes_list))) / (1024.0 * 1024.0)
+                mem_gib = (
+                    torch.cuda.max_memory_allocated(device) / (1024.0**3)
+                    if device.type == "cuda"
+                    else 0.0
+                )
+                arm_results[mode] = {
+                    "avg_step_ms": round(avg_ms, 3),
+                    "tflops_per_rank": round(avg_tflops, 3),
+                    "comm_total_mb": round(avg_mb, 3),
+                    "peak_mem_gib": round(mem_gib, 3),
+                    "last_loss": round(last_loss, 6),
+                }
+                if rank == 0:
+                    print(
+                        f"[h3-arm] mode={mode:<10} bwd={relay_cfg.bwd} xfer={relay_cfg.xfer} "
+                        f"avg_step_ms={avg_ms:.2f} tflops/rank={avg_tflops:.2f} "
+                        f"comm_MB={avg_mb:.3f} peak_mem_GiB={mem_gib:.2f} loss={last_loss:.6f}",
+                        flush=True,
+                    )
+            summary["arms"] = arm_results
+        else:
+            # Real AdamW training loop with cosine/linear LR schedule & grad clipping
+            lr = float(trn_c.get("lr", 1e-5))
+            wd = float(trn_c.get("weight_decay", 1e-2))
+            beta1 = float(trn_c.get("beta1", 0.9))
+            beta2 = float(trn_c.get("beta2", 0.95))
+            max_grad_norm = float(trn_c.get("max_grad_norm", 1.0))
+
+            optimizer = torch.optim.AdamW(
+                model.parameters(), lr=lr, betas=(beta1, beta2), weight_decay=wd
+            )
+            RUNTIME.mode = relay_mode
+            RUNTIME.plan_cache.clear()
+            if device.type == "cuda":
+                torch.cuda.reset_peak_memory_stats(device)
+
+            train_log = []
+            for s, (lb, rr, hs_stats, s_tok, s_flops) in enumerate(prepared):
+                # Linear warmup then cosine decay
+                if s < warmup_steps:
+                    cur_lr = lr * float(s + 1) / max(1, warmup_steps)
+                else:
+                    prog = float(s - warmup_steps) / max(1, train_steps)
+                    cur_lr = lr * 0.5 * (1.0 + math.cos(math.pi * prog))
+                for pg in optimizer.param_groups:
+                    pg["lr"] = cur_lr
+
+                optimizer.zero_grad(set_to_none=True)
+                dist.barrier()
+                _sync(device)
+                t0 = time.perf_counter()
+                loss_val = _fwd_bwd(lb, rr)
+                if max_grad_norm > 0:
+                    grad_norm = float(
+                        torch.nn.utils.clip_grad_norm_(model.parameters(), max_grad_norm)
+                    )
+                else:
+                    grad_norm = 0.0
+                optimizer.step()
+                _sync(device)
+                dt_s = time.perf_counter() - t0
+                t_max = torch.tensor([dt_s], device=device, dtype=torch.float64)
+                dist.all_reduce(t_max, op=dist.ReduceOp.MAX)
+                b_sum = torch.tensor([COMM.bytes_sent], device=device, dtype=torch.int64)
+                dist.all_reduce(b_sum, op=dist.ReduceOp.SUM)
+                dt_max = float(t_max.item())
+                tflops_r = s_flops / max(dt_max, 1e-9) / 1e12 / world
+                tok_s = s_tok / max(dt_max, 1e-9)
+                rec = {
+                    "step": s,
+                    "loss": round(loss_val, 6),
+                    "grad_norm": round(grad_norm, 4),
+                    "lr": cur_lr,
+                    "step_ms": round(dt_max * 1e3, 2),
+                    "tok_per_s": round(tok_s, 1),
+                    "tflops_per_rank": round(tflops_r, 3),
+                    "comm_mb": round(float(b_sum.item()) / (1024.0 * 1024.0), 4),
+                    "hs_flops_imbal": round(float(hs_stats.get("flops_imbalance_ratio", 1.0)), 3),
+                    "sp_dist": hs_stats.get("sp_dist", {}),
+                }
+                train_log.append(rec)
+                if rank == 0:
+                    print(
+                        f"[h3-train] step={s:03d} mode={relay_mode} loss={loss_val:.6f} "
+                        f"gnorm={grad_norm:.3f} lr={cur_lr:.2e} ms={dt_max * 1e3:.2f} "
+                        f"tok/s={tok_s:.0f} tflops/rank={tflops_r:.2f} "
+                        f"comm_MB={rec['comm_mb']:.3f} hs_imbal={rec['hs_flops_imbal']:.3f} "
+                        f"sp={rec['sp_dist']}",
+                        flush=True,
+                    )
+            summary["train_steps"] = train_log
+
+        # ── Optional 5-pass numerical gate ────────────────────────────────
+        run_gate = bool(args.gate if args.gate is not None else trn_c.get("run_gate", False))
+        if run_gate:
+            RUNTIME.mode = relay_mode if relay_mode not in ("static", "notransfer") else "relaym"
+            RUNTIME.plan_cache.clear()
+            # Prefer a step where the relay planner actually moves samples across groups.
+            from .planner import relay_search as _relay_search
+
+            gate_lb, gate_rr = prepared[-1][0], prepared[-1][1]
+            best_score = (-1, -1.0)
+            for lb, rr, hs_st, _, _ in prepared:
+                n_mov = len(
+                    _relay_search(
+                        rr["cost"],
+                        rr["groups"],
+                        unit_layers,
+                        topo=relay_cfg.topo,
+                        allow_swap=not relay_cfg.no_swap,
+                        ranks_per_node=relay_cfg.ranks_per_node,
+                    )
+                )
+                cand = (n_mov, float(hs_st.get("flops_imbalance_ratio", 1.0)))
+                if cand > best_score:
+                    best_score = cand
+                    gate_lb, gate_rr = lb, rr
+            res = run_relay_gate(
+                model=model,
+                fwd_bwd_fn=lambda: _fwd_bwd(gate_lb, gate_rr),
+                zero_grad_fn=_zero_grads,
+            )
+            summary["gate"] = {
+                "passed": res.passed,
+                "bad": res.bad,
+                "losses": res.losses,
+                "max_loss_rel": max(res.loss_rel.values()) if res.loss_rel else 0.0,
+                "max_total": max(res.total.values()) if res.total else 0.0,
+                "max_transfer": max(res.transfer.values()) if res.transfer else 0.0,
+            }
+            if not res.passed:
+                raise SystemExit(f"MiniMax H3 5-pass Relay Gate FAILED: {res.bad}")
+
+        if rank == 0 and args.dump_json:
+            Path(args.dump_json).parent.mkdir(parents=True, exist_ok=True)
+            Path(args.dump_json).write_text(
+                json.dumps(summary, indent=2, sort_keys=True), encoding="utf-8"
+            )
+            print(f"[h3] summary written to {args.dump_json}", flush=True)
+
+        del sp_mgr
+    finally:
+        dist.destroy_process_group()
+
+
+if __name__ == "__main__":
+    main()

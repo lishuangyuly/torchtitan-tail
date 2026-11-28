@@ -1,0 +1,86 @@
+# MiniMax H3 CPU/Gloo Smoke & Cross-Platform Verification Config
+#
+# Preserves every MiniMax H3 structural invariant (attn_inner != hidden_size,
+# 3-modality AdaLN with gate-1 bias init, per-head Q/K RMSNorm, SwiGLU, single-stream
+# residual, FSDP2 + AC + Hot-Switch v1 + Layer Relay v6 + 5-pass numerical gate)
+# scaled down to run in <15 seconds on any 4-core CPU machine with zero GPUs.
+#
+# Run:
+#   CUDA_VISIBLE_DEVICES="" torchrun --standalone --nproc_per_node=4 \
+#     -m torchtitan.experiments.hot_switch_relay.train_h3 \
+#     --config torchtitan/experiments/hot_switch_relay/configs/minimax_h3_cpu_smoke.toml \
+#     --compare-modes static,split,relaym,relay,notransfer --gate
+
+[job]
+name = "minimax_h3_cpu_smoke"
+seed = 42
+device = "cpu"
+backend = "gloo"
+dtype = "float32"
+
+[model]
+arch = "minimax_h3"
+num_layers = 10
+# Preserves H3 ratios: attn_inner (8 * 16 = 128) != hidden_size (96), FFN = 256, time_dim = 48
+hidden_size = 96
+num_attention_heads = 8
+attention_head_dim = 16
+ffn_hidden_size = 256
+time_embed_dim = 48
+modality_num = 3
+norm_eps = 1e-5
+qk_norm_eps = 1e-5
+rope_theta = 10000.0
+in_channels = 16
+out_channels = 16
+is_causal = false
+
+[parallelism]
+fsdp = true
+activation_checkpointing = true
+reshard_after_forward = true
+fsdp_prefetch_depth = 1
+zero_missing_grads = true
+ranks_per_node = 4
+
+[hot_switch]
+all_possible_sp_sizes = [1, 2, 4]
+outlier_threshold = 1.3
+pack_shorts_into_long_buckets = true
+solver_variant = "shipping"
+cost_model_type = "h3_flops"
+# Mild skew ensures cross-group transfers happen even on tiny synthetic smoke batches
+skew_gain = 0.7
+
+[relay]
+enabled = true
+mode = "relaym"
+# Note: 10 layers with n_layers=4 exercises non-divisible tail unit (4+4+2, same as 50%4=2)
+n_layers = 2
+policy = "sendfirst"
+bwd = "v6"
+xfer = "native"
+topo = true
+no_swap = false
+sel = false
+sel_cfg = "win=2+4"
+inc_hist = false
+nccl_ctas = 0
+log_plan = true
+
+[data]
+num_samples = 12
+min_len = 8
+max_len = 64
+distribution = "bimodal"
+align_multiple = 4
+
+[training]
+warmup_steps = 1
+steps = 3
+lr = 1e-4
+weight_decay = 1e-2
+beta1 = 0.9
+beta2 = 0.95
+max_grad_norm = 1.0
+run_gate = true

@@ -1,0 +1,83 @@
+# MiniMax H3 Single-Node 8xGPU Experiment & Ablation Config
+#
+# Preserves the exact MiniMax H3 architecture & aspect ratios (attn_inner = 4/3 * hidden,
+# FFN = 8/3 * hidden, AdaLN time_dim = 1/2 * hidden, 3 modalities, Q/K RMSNorm) at 16 layers
+# (~10.5B parameters) so it fits comfortably on 8x 80GB H100/A100 GPUs with BF16 + FSDP2 + AC.
+#
+# Run full arm comparison + 5-pass numerical gate on 8 GPUs:
+#   torchrun --standalone --nproc_per_node=8 \
+#     -m torchtitan.experiments.hot_switch_relay.train_h3 \
+#     --config torchtitan/experiments/hot_switch_relay/configs/minimax_h3_8gpu.toml \
+#     --compare-modes static,split,relaym,notransfer --gate
+
+[job]
+name = "minimax_h3_8gpu_experiment"
+seed = 42
+device = "cuda"
+backend = "nccl"
+dtype = "bfloat16"
+
+[model]
+arch = "minimax_h3"
+# 16 layers of full H3 width (~10.5B params); set --num-layers 50 on >=141GB/GPU or multi-node
+num_layers = 16
+hidden_size = 5376
+num_attention_heads = 56
+attention_head_dim = 128
+ffn_hidden_size = 14336
+time_embed_dim = 2688
+modality_num = 3
+norm_eps = 1e-5
+qk_norm_eps = 1e-5
+rope_theta = 10000.0
+in_channels = 64
+out_channels = 64
+is_causal = false
+
+[parallelism]
+fsdp = true
+activation_checkpointing = true
+reshard_after_forward = true
+fsdp_prefetch_depth = 1
+zero_missing_grads = true
+ranks_per_node = 8
+
+[hot_switch]
+all_possible_sp_sizes = [1, 2, 4, 8]
+outlier_threshold = 1.3
+pack_shorts_into_long_buckets = true
+solver_variant = "shipping"
+cost_model_type = "h3_flops"
+skew_gain = 0.0
+
+[relay]
+enabled = true
+mode = "relaym"
+n_layers = 2
+policy = "sendfirst"
+bwd = "v6"
+xfer = "native"
+topo = true
+no_swap = false
+sel = false
+sel_cfg = "win=2+4"
+inc_hist = false
+nccl_ctas = 0
+log_plan = true
+
+[data]
+num_samples = 24
+min_len = 256
+max_len = 8192
+distribution = "lognormal"
+align_multiple = 8
+
+[training]
+warmup_steps = 2
+steps = 8
+lr = 1e-5
+weight_decay = 1e-2
+beta1 = 0.9
+beta2 = 0.95
+max_grad_norm = 1.0
+run_gate = true
