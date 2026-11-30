@@ -30,10 +30,14 @@ def build_markdown_report(records: list[dict[str, Any]]) -> str:
     lines = [
         "# MiniMax H3: Layer Relay (`relaym`, `v6`) vs v1 Hot-Switch (`static`)",
         "",
-        f"- **Hardware**: `{first.get('world_size', '?')}x {first.get('gpu_name', first.get('device', '?'))}` (`{first.get('dtype', '?')}`)",
+        f"- **Hardware**: `{first.get('world_size', '?')}x {first.get('gpu_name', first.get('device', '?'))}` "
+        f"(`{first.get('dtype', '?')}`, peak `{first.get('peak_tflops', 0):.0f} TF/s`)",
         f"- **Model**: MiniMax H3 (`L={arch.get('num_layers', '?')}`, `H={arch.get('hidden_size', '?')}`, "
         f"`{arch.get('num_attention_heads', '?')}x{arch.get('attention_head_dim', '?')}`, "
         f"`FFN={arch.get('ffn_hidden_size', '?')}`, `{arch.get('trunk_params_B', '?')}B` trunk)",
+        f"- **Parallel/Opt**: `fsdp={first.get('fsdp', '?')}`, `reduce={first.get('reduce_dtype', '?')}`, "
+        f"`ac={first.get('ac_mode', '?')}(stride={first.get('ac_selective_stride', 1)})`, "
+        f"`compile={first.get('compile', False)}`, `attn={first.get('attn_backend', 'auto')}`",
         f"- **Schedule**: `unit_layers={first.get('unit_layers', '?')}`, `bwd={first.get('bwd', 'v6')}`, "
         f"`outlier_threshold={first.get('outlier_threshold', '?')}`, "
         f"`warmup={first.get('warmup_steps', '?')}`, `bench={first.get('bench_steps', '?')}`",
@@ -91,10 +95,10 @@ def build_markdown_report(records: list[dict[str, Any]]) -> str:
     lines.extend(
         [
             "",
-            "## Throughput (TFLOP/s per GPU) & Peak Memory",
+            "## Standard 3x MFU (%) / Throughput (TFLOP/s per GPU) & Peak Memory",
             "",
-            "| Workload | v1 TFLOP/s/GPU | Relay TFLOP/s/GPU | NT TFLOP/s/GPU | v1 Peak Mem (GiB) | Relay Peak Mem (GiB) | SP Sizes Used |",
-            "|---|---:|---:|---:|---:|---:|---|",
+            "| Workload | v1 MFU (%) | Relay MFU (%) | NT MFU (%) | Relay HFU (%) | v1 TF/s/GPU | Relay TF/s/GPU | v1 Peak Mem (GiB) | Relay Peak Mem (GiB) | SP Sizes Used |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|---:|---|",
         ]
     )
     for rec in records:
@@ -106,9 +110,12 @@ def build_markdown_report(records: list[dict[str, Any]]) -> str:
         nt = arms.get("notransfer", {})
         lines.append(
             f"| `{wl}` "
-            f"| {st.get('tflops_per_rank', 0):.2f} "
-            f"| {rm.get('tflops_per_rank', 0):.2f} "
-            f"| {nt.get('tflops_per_rank', 0):.2f} "
+            f"| {st.get('mfu_pct', 0):.2f}% "
+            f"| **{rm.get('mfu_pct', 0):.2f}%** "
+            f"| {nt.get('mfu_pct', 0):.2f}% "
+            f"| {rm.get('hfu_pct', 0):.2f}% "
+            f"| {st.get('tflops_per_rank', 0):.1f} "
+            f"| {rm.get('tflops_per_rank', 0):.1f} "
             f"| {st.get('peak_mem_gib', 0):.2f} "
             f"| {rm.get('peak_mem_gib', 0):.2f} "
             f"| `{ws.get('sp_size_hist', {})}` |"

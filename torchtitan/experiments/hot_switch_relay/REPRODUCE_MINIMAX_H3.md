@@ -119,7 +119,7 @@ CUDA_VISIBLE_DEVICES="" torchrun --standalone --nproc_per_node=4 \
 |---|---|---:|---:|---:|---|
 | `video_tiers` | 自然多档视频时长混合（`4.4k–16.9k`，~14.2k tok/rank） | `20.96%` | `8.13%`（**-61.2%**） | **1.1193x**（峰值 `1.3088x`） | `{1, 2}` |
 | `discrete_pack` | 高清视频 2-vs-1 离散装桶（`6.4k–18.6k`，~10.6k tok/rank） | `28.05%` | `8.72%`（**-68.9%**） | **1.1796x**（峰值 `1.3119x`） | `{1, 2, 4}` |
-| `long_tail_sp` | 超长高清长尾突发（`7.2k–35.8k`，~10.4k tok/rank） | `10.67%`（32 卡 `33.39%`） | `3.49%`（32 卡 `16.61%`） | **1.0652x**（32 卡 **1.1425x**） | `{1, 2, 4, 8}` |
+| `long_tail_sp` | 超长高清长尾突发（`7.2k–31.5k`，~9.5k tok/rank） | `19.77%`（32 卡 `31.35%`） | `5.76%`（**-70.8%**；32 卡 `8.70%`） | **1.1289x**（32 卡 **1.2079x**） | `{1, 2, 4, 8}` |
 
 #### 1.1 一键运行全部构造负载并生成 Markdown 对比报告（推荐）
 
@@ -134,8 +134,10 @@ CONFIG=torchtitan/experiments/hot_switch_relay/configs/minimax_h3_33b.toml \
   UNIT_LAYERS=4 WARMUP=2 STEPS=14 \
   bash torchtitan/experiments/hot_switch_relay/scripts/run_h3_vs_v1.sh
 
-# 多机（例如 2 节点 × 8 卡 = 16 卡，或 4 节点 × 8 卡 = 32 卡）：
-NNODES=2 NODE_RANK=${NODE_RANK} MASTER_ADDR=${MASTER_ADDR} MASTER_PORT=29500 \
+# 多机（例如 2 节点 × 8 卡 = 16 卡，4 节点 = 32 卡，或 8 节点 × 8 卡 = 64 卡 H100 96GB）：
+# 64 卡 H100 96GB 会自动选用 configs/minimax_h3_64gpu_h100_96g.toml（50L 33B + Selective AC + compile）
+# 及 64 卡高吞吐负载（~26k–34k tok/rank），实测自动汇报标准 3x PaLM MFU(%) 与相对初版加速比：
+NNODES=8 NODE_RANK=${NODE_RANK} MASTER_ADDR=${MASTER_ADDR} MASTER_PORT=29500 \
   bash torchtitan/experiments/hot_switch_relay/scripts/run_h3_vs_v1.sh
 ```
 

@@ -1,0 +1,95 @@
+# MiniMax H3 (33B Trunk, 50L) High-MFU Config for 64x H100 96GB (8 nodes x 8 GPUs)
+#
+# Tuned specifically to reach ~30%+ standard 3x PaLM MFU within 96 GB VRAM/GPU:
+#   - 64-way 1D FSDP2 (~8.2 GB static params+grads+AdamW per GPU -> ~72+ GB for activations)
+#   - Standard PyTorch Selective AC (saves SDPA / FlashAttention outputs, recomputes only GEMMs/norms)
+#   - Dynamic-shape torch.compile on SwiGLU & AdaLN (zero graph breaks on Ulysses/FA/Relay)
+#   - Auto-dispatched FlashAttention-3 / FA2 varlen kernel -> PyTorch varlen_attn -> SDPA
+#   - Last RelayUnit unsharded across fwd->bwd boundary; FSDP prefetch_depth = 1
+#   - Designed for 64-GPU high-throughput workloads (~26k-34k tok/rank) in configs/workloads/
+#
+# Multi-node launch (8 nodes x 8 GPUs = 64 GPUs):
+#   NNODES=8 NODE_RANK=${NODE_RANK} MASTER_ADDR=${MASTER_ADDR} MASTER_PORT=29500 \
+#     bash torchtitan/experiments/hot_switch_relay/scripts/run_h3_vs_v1.sh
+#
+# Memory safety knobs if a custom workload exceeds 40k tok/rank on 96 GB:
+#   --ac-selective-stride 2   (saves Attention on every 2nd layer, trims ~12-15 GiB VRAM)
+#   --reduce-dtype bfloat16   (halves 64-GPU cross-node ReduceScatter traffic & grad buffers)
+#   --hsdp-shard 16           (2D HSDP: 4x16 if IB bandwidth is tight and AdamW fits)
+
+[job]
+name = "minimax_h3_33b_64gpu_h100_96g"
+seed = 42
+device = "cuda"
+backend = "nccl"
+dtype = "bfloat16"
+
+[model]
+arch = "minimax_h3"
+num_layers = 50
+hidden_size = 5376
+num_attention_heads = 56
+attention_head_dim = 128
+ffn_hidden_size = 14336
+time_embed_dim = 2688
+modality_num = 3
+norm_eps = 1e-5
+qk_norm_eps = 1e-5
+rope_theta = 10000.0
+in_channels = 64
+out_channels = 64
+is_causal = false
+
+[parallelism]
+fsdp = true
+hsdp_shard = 0
+reduce_dtype = "float32"
+activation_checkpointing = true
+ac_mode = "selective"
+ac_selective_stride = 1
+compile = true
+attn_backend = "auto"
+reshard_after_forward = true
+fsdp_prefetch_depth = 1
+zero_missing_grads = true
+ranks_per_node = 8
+
+[hot_switch]
+all_possible_sp_sizes = [1, 2, 4, 8]
+outlier_threshold = 1.0
+pack_shorts_into_long_buckets = true
+solver_variant = "shipping"
+cost_model_type = "h3_flops"
+skew_gain = 0.0
+
+[relay]
+enabled = true
+mode = "relaym"
+n_layers = 4
+policy = "sendfirst"
+bwd = "v6"
+xfer = "native"
+topo = true
+no_swap = false
+sel = false
+sel_cfg = "win=2+4"
+inc_hist = false
+nccl_ctas = 0
+log_plan = true
+
+[data]
+num_samples = 96
+min_len = 8192
+max_len = 49152
+distribution = "lognormal"
+align_multiple = 8
+
+[training]
+warmup_steps = 2
+steps = 14
+lr = 1e-5
+weight_decay = 1e-2
+beta1 = 0.9
+beta2 = 0.95
+max_grad_norm = 1.0
+run_gate = false

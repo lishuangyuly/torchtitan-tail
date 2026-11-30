@@ -74,21 +74,28 @@ def generate_workload(
     steps: int = 16,
     seed: int = 2026,
     align_multiple: int = 8,
+    tok_scale: float = 1.0,
 ) -> list[list[int]]:
-    """Generate deterministic per-step sample length lists for MiniMax H3."""
+    """Generate deterministic per-step sample length lists for MiniMax H3.
+
+    ``tok_scale`` scales per-sample lengths (e.g. ``tok_scale=2.5`` targets
+    ~26k-35k tokens/rank for high-MFU 64x H100 96GB runs while preserving exact
+    discrete bin-packing and multi-SP imbalance geometry).
+    """
     rng = random.Random(seed)
     align = max(8, align_multiple)
     scale = world_size / 8.0
+    ts = max(0.1, float(tok_scale))
     rows: list[list[int]] = []
 
     if preset == "video_tiers":
-        # Multi-duration video+audio+text clips (~4.5k, 7.2k, 9.7k, 12.2k, 16.3k)
+        # Multi-duration video+audio+text clips (~4.5k, 7.2k, 9.7k, 12.2k, 16.3k) * ts
         tiers = [
-            (4600, 0.24),
-            (7200, 0.28),
-            (9700, 0.24),
-            (12250, 0.14),
-            (16300, 0.10),
+            (4600 * ts, 0.24),
+            (7200 * ts, 0.28),
+            (9700 * ts, 0.24),
+            (12250 * ts, 0.14),
+            (16300 * ts, 0.10),
         ]
         centers = [t[0] for t in tiers]
         weights = [t[1] for t in tiers]
@@ -105,43 +112,37 @@ def generate_workload(
         return rows
 
     if preset == "discrete_pack":
-        # High-res 2-vs-1 discrete bin-packing: 0..2*(W/8) long clips (15k-19k) +
-        # medium clips (6.4k-9.6k) whose count leaves discrete 2-vs-1 SP=1 imbalance.
+        # High-res 2-vs-1 discrete bin-packing: 0..2*(W/8) long clips + medium clips
         max_long = max(2, int(round(2 * scale)))
         for _ in range(steps):
             n_long = rng.randint(0, max_long)
-            # Target ~1.35 samples per remaining rank so SP=1 ranks split 2 vs 1
             free_ranks = max(1, world_size - 2 * n_long)
             n_med = max(
                 free_ranks + 1,
                 int(round(free_ranks * rng.uniform(1.30, 1.48))),
             )
             lens = [
-                _round_up(rng.uniform(15000, 18800), align) for _ in range(n_long)
+                _round_up(rng.uniform(15000 * ts, 18800 * ts), align) for _ in range(n_long)
             ] + [
-                _round_up(rng.uniform(6400, 9600), align) for _ in range(n_med)
+                _round_up(rng.uniform(6400 * ts, 9600 * ts), align) for _ in range(n_med)
             ]
             rng.shuffle(lens)
             rows.append(lens)
         return rows
 
     if preset == "long_tail_sp":
-        # Heavy-tail bursts exercising mixed SP=1, SP=2, SP=4 (and SP=8 on >=16 GPUs):
-        # Always keep ~25-50% of ranks for ultra-long clips (22k-34k -> SP=2/4) while
-        # reserving the remaining ranks for medium-long clips (7.2k-11.8k) so every
-        # step exercises mixed SP sizes AND exhibits genuine discrete tail imbalance.
+        # Heavy-tail bursts exercising mixed SP=1, SP=2, SP=4, SP=8
         max_ultra = max(1, world_size // 8)
         for _ in range(steps):
             n_ultra = rng.randint(1, max_ultra)
             rem_ranks = max(4, world_size - 4 * n_ultra)
-            # 0..rem_ranks//4 SP=2 candidates (13.5k-17.0k) + SP=1 medium clips (7.2k-11.5k)
             n_long = rng.randint(0, max(1, rem_ranks // 4))
             free_r = max(2, rem_ranks - 2 * n_long)
             n_med = max(free_r + 1, int(round(free_r * rng.uniform(1.30, 1.60))))
             lens = (
-                [_round_up(rng.uniform(22000, 32000), align) for _ in range(n_ultra)]
-                + [_round_up(rng.uniform(13500, 17000), align) for _ in range(n_long)]
-                + [_round_up(rng.uniform(7200, 11500), align) for _ in range(n_med)]
+                [_round_up(rng.uniform(22000 * ts, 32000 * ts), align) for _ in range(n_ultra)]
+                + [_round_up(rng.uniform(13500 * ts, 17000 * ts), align) for _ in range(n_long)]
+                + [_round_up(rng.uniform(7200 * ts, 11500 * ts), align) for _ in range(n_med)]
             )
             rng.shuffle(lens)
             rows.append(lens)
@@ -294,6 +295,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--unit-layers", type=int, default=4)
     p.add_argument("--outlier-threshold", type=float, default=1.0)
     p.add_argument("--seed", type=int, default=2026)
+    p.add_argument("--tok-scale", type=float, default=1.0, help="Scale sample lengths (e.g. 2.5 for 64x H100 96GB high-MFU)")
     p.add_argument("--out-dir", type=str, default="", help="Directory to write JSON workload files")
     p.add_argument("--analyze-file", type=str, default="", help="Analyze an existing lengths JSON file")
     args = p.parse_args(argv)
@@ -338,6 +340,7 @@ def main(argv: list[str] | None = None) -> None:
             world_size=args.world_size,
             steps=args.steps,
             seed=args.seed + idx * 101,
+            tok_scale=args.tok_scale,
         )
         st = analyze_workload(
             rows,

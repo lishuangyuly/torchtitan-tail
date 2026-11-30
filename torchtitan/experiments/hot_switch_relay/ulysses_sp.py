@@ -264,6 +264,45 @@ def _build_ulysses_sample_permutations(
 # =============================================================================
 # Packed variable-length attention with dynamic Hot-Switch Ulysses SP
 # =============================================================================
+_FA_VARLEN_FN = None
+_FA_VARLEN_PROBED = False
+_TORCH_VARLEN_FN = None
+_TORCH_VARLEN_PROBED = False
+
+
+def _get_flash_attn_varlen_fn():
+    """Lazily probe open-source FlashAttention-3 / FlashAttention-2 varlen kernel."""
+    global _FA_VARLEN_FN, _FA_VARLEN_PROBED
+    if _FA_VARLEN_PROBED:
+        return _FA_VARLEN_FN
+    _FA_VARLEN_PROBED = True
+    for mod_name in ("flash_attn_interface", "flash_attn"):
+        try:
+            mod = __import__(mod_name, fromlist=["flash_attn_varlen_func"])
+            fn = getattr(mod, "flash_attn_varlen_func", None)
+            if fn is not None:
+                _FA_VARLEN_FN = fn
+                return _FA_VARLEN_FN
+        except Exception:
+            continue
+    return None
+
+
+def _get_torch_varlen_attn_fn():
+    """Lazily probe PyTorch native ``torch.nn.attention.varlen.varlen_attn``."""
+    global _TORCH_VARLEN_FN, _TORCH_VARLEN_PROBED
+    if _TORCH_VARLEN_PROBED:
+        return _TORCH_VARLEN_FN
+    _TORCH_VARLEN_PROBED = True
+    try:
+        from torch.nn.attention.varlen import varlen_attn
+
+        _TORCH_VARLEN_FN = varlen_attn
+    except Exception:
+        _TORCH_VARLEN_FN = None
+    return _TORCH_VARLEN_FN
+
+
 def _packed_sdpa_per_sample(
     q_THD: torch.Tensor,
     k_THD: torch.Tensor,
@@ -312,6 +351,73 @@ def _packed_sdpa_per_sample(
     return torch.cat(outs, dim=0)
 
 
+def _packed_varlen_kernel(
+    q_THD: torch.Tensor,
+    k_THD: torch.Tensor,
+    v_THD: torch.Tensor,
+    sample_lengths: Sequence[int],
+    padded_lengths: Sequence[int],
+    *,
+    is_causal: bool = True,
+    scale: float | None = None,
+    backend: str = "auto",
+) -> torch.Tensor:
+    """Single-kernel packed varlen FlashAttention (FA3/FA2 or PyTorch varlen_attn) with SDPA fallback."""
+    use_cuda_lowp = (
+        q_THD.is_cuda
+        and q_THD.dtype in (torch.bfloat16, torch.float16)
+        and all(o == p for o, p in zip(sample_lengths, padded_lengths))
+        and len(sample_lengths) > 0
+    )
+    if use_cuda_lowp and backend in ("auto", "flash_attn"):
+        fa_fn = _get_flash_attn_varlen_fn()
+        if fa_fn is not None:
+            cu = torch.zeros(len(sample_lengths) + 1, dtype=torch.int32, device=q_THD.device)
+            cu[1:] = torch.tensor(sample_lengths, dtype=torch.int32, device=q_THD.device).cumsum(0)
+            max_l = max(int(x) for x in sample_lengths)
+            out = fa_fn(
+                q_THD.contiguous(),
+                k_THD.contiguous(),
+                v_THD.contiguous(),
+                cu,
+                cu,
+                max_l,
+                max_l,
+                softmax_scale=scale,
+                causal=is_causal,
+            )
+            return out[0] if isinstance(out, tuple) else out
+
+    if use_cuda_lowp and backend in ("auto", "varlen_sdpa"):
+        tv_fn = _get_torch_varlen_attn_fn()
+        if tv_fn is not None:
+            cu = torch.zeros(len(sample_lengths) + 1, dtype=torch.int32, device=q_THD.device)
+            cu[1:] = torch.tensor(sample_lengths, dtype=torch.int32, device=q_THD.device).cumsum(0)
+            max_l = max(int(x) for x in sample_lengths)
+            out = tv_fn(
+                q_THD.contiguous(),
+                k_THD.contiguous(),
+                v_THD.contiguous(),
+                cu,
+                cu,
+                max_l,
+                max_l,
+                is_causal=is_causal,
+                scale=scale,
+            )
+            return out[0] if isinstance(out, tuple) else out
+
+    return _packed_sdpa_per_sample(
+        q_THD,
+        k_THD,
+        v_THD,
+        sample_lengths=sample_lengths,
+        padded_lengths=padded_lengths,
+        is_causal=is_causal,
+        scale=scale,
+    )
+
+
 class HotSwitchUlyssesVarlenAttention(nn.Module):
     """Dynamic Hot-Switch Ulysses SP attention for packed ``[T_local, H, D]`` inputs.
 
@@ -322,14 +428,21 @@ class HotSwitchUlyssesVarlenAttention(nn.Module):
       1. Replicate KV heads if ``n_kv_heads < sp_size``.
       2. Ulysses all-to-all ``[T_local, H, D] -> [T_full, H/sp, D]``.
       3. Reorder rank-major -> sample-major (only when multiple samples packed).
-      4. Packed multi-document SDPA (or ``varlen_attn`` when available on CUDA).
+      4. Packed multi-document FlashAttention varlen (FA3/FA2 / PyTorch ``varlen_attn`` / SDPA).
       5. Inverse reorder -> Ulysses all-to-all ``[T_full, H/sp, D] -> [T_local, H, D]``.
     """
 
-    def __init__(self, *, is_causal: bool = True, scale: float | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        is_causal: bool = True,
+        scale: float | None = None,
+        attn_backend: str = "auto",
+    ) -> None:
         super().__init__()
         self.is_causal = is_causal
         self.scale = scale
+        self.attn_backend = attn_backend
 
     def forward(
         self,
@@ -375,7 +488,7 @@ class HotSwitchUlyssesVarlenAttention(nn.Module):
         else:
             q_full, k_full, v_full = q_THD, k_THD, v_THD
 
-        out_full = _packed_sdpa_per_sample(
+        out_full = _packed_varlen_kernel(
             q_full,
             k_full,
             v_full,
@@ -383,6 +496,7 @@ class HotSwitchUlyssesVarlenAttention(nn.Module):
             padded_lengths=padded_lengths,
             is_causal=self.is_causal,
             scale=self.scale,
+            backend=self.attn_backend,
         )
 
         if eff_sp > 1:

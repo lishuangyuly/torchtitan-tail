@@ -40,10 +40,12 @@ MASTER_ADDR="${MASTER_ADDR:-127.0.0.1}"
 MASTER_PORT="${MASTER_PORT:-29500}"
 WORLD_SIZE=$((NPROC * NNODES))
 
-# Auto-pick 50L full 33B vs 16L single-node config based on cluster VRAM
+# Auto-pick optimal MiniMax H3 config based on cluster size & GPU VRAM
 if [[ -z "${CONFIG:-}" ]]; then
   GPU_MEM_GB="$(python3 -c 'import torch; print(int(torch.cuda.get_device_properties(0).total_memory // (1024**3)) if torch.cuda.is_available() else 0)')"
-  if (( GPU_MEM_GB >= 130 || WORLD_SIZE >= 16 )); then
+  if (( WORLD_SIZE >= 32 && GPU_MEM_GB >= 80 && GPU_MEM_GB < 130 )); then
+    CONFIG="torchtitan/experiments/hot_switch_relay/configs/minimax_h3_64gpu_h100_96g.toml"
+  elif (( GPU_MEM_GB >= 130 || WORLD_SIZE >= 16 )); then
     CONFIG="torchtitan/experiments/hot_switch_relay/configs/minimax_h3_33b.toml"
   else
     CONFIG="torchtitan/experiments/hot_switch_relay/configs/minimax_h3_8gpu.toml"

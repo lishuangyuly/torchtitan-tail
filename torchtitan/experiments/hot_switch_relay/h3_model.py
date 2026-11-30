@@ -149,13 +149,21 @@ class H3ArchConfig:
         return self.num_layers * self.block_params()
 
 
-def h3_step_flops(arch: H3ArchConfig, n_layers: int, s_total: int, s2: int) -> float:
-    """Exact forward FLOPs of the H3 trunk for packed tokens ``s_total`` and ``sum(L_i^2) = s2``."""
+def h3_step_flops_breakdown(
+    arch: H3ArchConfig, n_layers: int, s_total: int, s2: int
+) -> tuple[float, float]:
+    """Return ``(gemm_fwd_flops, attn_fwd_flops)`` for the H3 trunk."""
     h, a, f = arch.hidden_size, arch.attn_inner, arch.ffn_hidden_size
     proj = 2 * (3 * h * a + a * h) * s_total  # q, k, v, out
-    score = 4 * a * s2  # QK^T and weighted sum over V
     ffn = 2 * 3 * h * f * s_total  # SwiGLU gate, up, down
-    return float(n_layers * (proj + score + ffn))
+    score = 4 * a * s2  # QK^T and weighted sum over V
+    return float(n_layers * (proj + ffn)), float(n_layers * score)
+
+
+def h3_step_flops(arch: H3ArchConfig, n_layers: int, s_total: int, s2: int) -> float:
+    """Exact forward FLOPs of the H3 trunk for packed tokens ``s_total`` and ``sum(L_i^2) = s2``."""
+    gemm, attn = h3_step_flops_breakdown(arch, n_layers, s_total, s2)
+    return gemm + attn
 
 
 def h3_cost_ql(arch: H3ArchConfig) -> tuple[float, float]:
@@ -170,7 +178,9 @@ def h3_cost_ql(arch: H3ArchConfig) -> tuple[float, float]:
 # Core MiniMax H3 Layers
 # =============================================================================
 def _rms_norm(x: torch.Tensor, weight: torch.Tensor, eps: float) -> torch.Tensor:
-    """RMSNorm over last dim with fp32 accumulation; preserves input dtype."""
+    """RMSNorm over last dim; uses fused ``F.rms_norm`` when available."""
+    if hasattr(F, "rms_norm"):
+        return F.rms_norm(x, (x.shape[-1],), weight.to(x.dtype), eps)
     xf = x.float()
     xf = xf * torch.rsqrt(xf.square().mean(dim=-1, keepdim=True) + eps)
     return (xf * weight.float()).to(x.dtype)
@@ -190,20 +200,33 @@ class H3RMSNorm(nn.Module):
         nn.init.ones_(self.weight)
 
 
+def _precompute_rope_cos_sin(
+    positions: torch.Tensor,
+    head_dim: int,
+    theta: float = 10000.0,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Precompute ``(cos, sin)`` of shape ``[T, 1, head_dim // 2]`` once per step."""
+    half = head_dim // 2
+    inv_freq = 1.0 / (
+        theta ** (torch.arange(0, half, device=positions.device, dtype=torch.float32) / half)
+    )
+    freqs = torch.outer(positions.float(), inv_freq)
+    return freqs.cos().unsqueeze(1), freqs.sin().unsqueeze(1)
+
+
 def _apply_rope_thd(
     q: torch.Tensor,
     k: torch.Tensor,
     positions: torch.Tensor,
     theta: float = 10000.0,
+    rope_cos_sin: tuple[torch.Tensor, torch.Tensor] | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     D = q.shape[-1]
     half = D // 2
-    inv_freq = 1.0 / (
-        theta ** (torch.arange(0, half, device=q.device, dtype=torch.float32) / half)
-    )
-    freqs = torch.outer(positions.float(), inv_freq)
-    cos = freqs.cos().unsqueeze(1)
-    sin = freqs.sin().unsqueeze(1)
+    if rope_cos_sin is not None:
+        cos, sin = rope_cos_sin
+    else:
+        cos, sin = _precompute_rope_cos_sin(positions, D, theta)
 
     def _rot(x: torch.Tensor) -> torch.Tensor:
         xf = x.float()
@@ -211,6 +234,26 @@ def _apply_rope_thd(
         return torch.cat([x1 * cos - x2 * sin, x1 * sin + x2 * cos], dim=-1).to(x.dtype)
 
     return _rot(q), _rot(k)
+
+
+def _selective_attn_ac_context_fn():
+    """Standard PyTorch selective AC context: save Attention/SDPA outputs, recompute rest."""
+    from torch.utils.checkpoint import CheckpointPolicy, create_selective_checkpoint_contexts
+
+    def _policy(ctx, op, *args, **kwargs):
+        del ctx, args, kwargs
+        name = str(op)
+        if (
+            "scaled_dot_product" in name
+            or "flash_attn" in name
+            or "varlen_attn" in name
+            or "cudnn_attention" in name
+            or "efficient_attention" in name
+        ):
+            return CheckpointPolicy.MUST_SAVE
+        return CheckpointPolicy.PREFER_RECOMPUTE
+
+    return create_selective_checkpoint_contexts(_policy)
 
 
 def _fill_bias_gate_one(bias: torch.Tensor, hidden: int) -> None:
@@ -362,12 +405,13 @@ class H3JointAttention(nn.Module):
         sp_size: int = 1,
         perm: torch.Tensor | None = None,
         inv_perm: torch.Tensor | None = None,
+        rope_cos_sin: tuple[torch.Tensor, torch.Tensor] | None = None,
     ) -> torch.Tensor:
         T = x.shape[0]
         q = self.q_norm(self.q(x).view(T, self.num_heads, self.head_dim))
         k = self.k_norm(self.k(x).view(T, self.num_heads, self.head_dim))
         v = self.v(x).view(T, self.num_heads, self.head_dim)
-        q, k = _apply_rope_thd(q, k, positions, self.rope_theta)
+        q, k = _apply_rope_thd(q, k, positions, self.rope_theta, rope_cos_sin=rope_cos_sin)
         a = self.inner_attention(
             q,
             k,
@@ -393,6 +437,7 @@ class H3Block(nn.Module):
         self.mlp = H3SwiGLU(arch.hidden_size, arch.ffn_hidden_size)
         self.adaln_proj = H3AdaLNProj(arch)
         self.use_ac = False
+        self.ac_mode: str = "none"  # "none" | "full" | "selective"
 
     def _forward_impl(
         self,
@@ -406,6 +451,7 @@ class H3Block(nn.Module):
         sp_size: int,
         perm: torch.Tensor | None,
         inv_perm: torch.Tensor | None,
+        rope_cos_sin: tuple[torch.Tensor, torch.Tensor] | None = None,
     ) -> torch.Tensor:
         shift_msa, scale_msa, gate_msa, shift_mlp, scale_mlp, gate_mlp = (
             self.adaln_proj.forward_per_token(t_emb, modality_ids, sample_idx_per_token)
@@ -419,6 +465,7 @@ class H3Block(nn.Module):
             sp_size=sp_size,
             perm=perm,
             inv_perm=inv_perm,
+            rope_cos_sin=rope_cos_sin,
         )
         x = torch.addcmul(x, gate_msa, attn_out)
         h2 = torch.addcmul(shift_mlp, self.norm2(x), 1.0 + scale_mlp)
@@ -437,8 +484,10 @@ class H3Block(nn.Module):
         sp_size: int = 1,
         perm: torch.Tensor | None = None,
         inv_perm: torch.Tensor | None = None,
+        rope_cos_sin: tuple[torch.Tensor, torch.Tensor] | None = None,
     ) -> torch.Tensor:
-        if self.use_ac and torch.is_grad_enabled():
+        eff_ac = self.ac_mode if self.ac_mode != "none" else ("full" if self.use_ac else "none")
+        if eff_ac != "none" and torch.is_grad_enabled():
             def _recompute(x_in, t_in):
                 with active_sp_context(sp_size):
                     return self._forward_impl(
@@ -452,8 +501,17 @@ class H3Block(nn.Module):
                         sp_size,
                         perm,
                         inv_perm,
+                        rope_cos_sin=rope_cos_sin,
                     )
 
+            if eff_ac == "selective":
+                return pt_checkpoint(
+                    _recompute,
+                    x,
+                    t_emb,
+                    use_reentrant=False,
+                    context_fn=_selective_attn_ac_context_fn,
+                )
             return pt_checkpoint(_recompute, x, t_emb, use_reentrant=False)
         return self._forward_impl(
             x,
@@ -466,6 +524,7 @@ class H3Block(nn.Module):
             sp_size,
             perm,
             inv_perm,
+            rope_cos_sin=rope_cos_sin,
         )
 
 
@@ -511,10 +570,32 @@ class H3OmniModel(nn.Module):
                     nn.init.normal_(m.weight, mean=0.0, std=scale)
             b.adaln_proj.reset_parameters()
 
-    def enable_activation_checkpointing(self, enabled: bool = True) -> None:
+    def enable_activation_checkpointing(
+        self,
+        enabled: bool = True,
+        *,
+        mode: str = "full",
+        selective_stride: int = 1,
+    ) -> None:
+        """Configure AC across all blocks: ``none`` | ``full`` | ``selective`` (save Attention)."""
+        stride = max(1, int(selective_stride))
+        for idx, b in enumerate(iter_inner_blocks(self)):
+            if not hasattr(b, "use_ac"):
+                continue
+            if not enabled or mode == "none":
+                b.use_ac = False
+                b.ac_mode = "none"
+            elif mode == "selective":
+                b.use_ac = True
+                b.ac_mode = "selective" if (idx % stride == 0) else "full"
+            else:
+                b.use_ac = True
+                b.ac_mode = "full"
+
+    def set_attention_backend(self, backend: str = "auto") -> None:
         for b in iter_inner_blocks(self):
-            if hasattr(b, "use_ac"):
-                b.use_ac = enabled
+            if hasattr(b, "joint_attn") and hasattr(b.joint_attn, "inner_attention"):
+                b.joint_attn.inner_attention.attn_backend = backend
 
     def forward(
         self,
@@ -536,6 +617,9 @@ class H3OmniModel(nn.Module):
             padded_lengths, sp_size, device
         )
         s_idx = _sample_idx_per_token(padded_lengths, sp_size, device)
+        rope_cos_sin = _precompute_rope_cos_sin(
+            positions, self.arch.attention_head_dim, self.arch.rope_theta
+        )
         h = self.in_proj(latents)
         t_emb = self.time_embedder(timesteps)
         with active_sp_context(sp_size):
@@ -551,6 +635,7 @@ class H3OmniModel(nn.Module):
                     sp_size=sp_size,
                     perm=perm,
                     inv_perm=inv_perm,
+                    rope_cos_sin=rope_cos_sin,
                 )
         return self.out_proj(self.final_norm(h))
 
@@ -572,6 +657,7 @@ class _H3SegCtx:
     hist_dtype: torch.dtype
     perm: torch.Tensor | None
     inv_perm: torch.Tensor | None
+    rope_cos_sin: tuple[torch.Tensor, torch.Tensor]
 
 
 def _exchange_h3_raw_meta(
@@ -844,6 +930,9 @@ def _h3_relay_forward(
 
         perm, inv_perm = _build_ulysses_sample_permutations(seg_pad, sp_size, device)
         s_idx = _sample_idx_per_token(seg_pad, sp_size, device)
+        rope_cs = _precompute_rope_cos_sin(
+            p_seg, self.arch.attention_head_dim, self.arch.rope_theta
+        )
         ctxs[segid] = _H3SegCtx(
             positions=p_seg,
             modality_ids=m_seg,
@@ -857,6 +946,7 @@ def _h3_relay_forward(
             hist_dtype=emb_dtype,
             perm=perm,
             inv_perm=inv_perm,
+            rope_cos_sin=rope_cs,
         )
 
     t_dim = self.arch.time_embed_dim
@@ -876,6 +966,7 @@ def _h3_relay_forward(
                 sp_size=ctx.sp_size,
                 perm=ctx.perm,
                 inv_perm=ctx.inv_perm,
+                rope_cos_sin=ctx.rope_cos_sin,
             )
         else:
             with no_block_caches():
@@ -890,6 +981,7 @@ def _h3_relay_forward(
                     sp_size=ctx.sp_size,
                     perm=ctx.perm,
                     inv_perm=ctx.inv_perm,
+                    rope_cos_sin=ctx.rope_cos_sin,
                 )
         return [h_out, t_seg, tag + 1]
 
@@ -1018,10 +1110,17 @@ def apply_fsdp_to_h3_model(
         )
 
     fully_shard([model.in_proj, model.time_embedder], **fsdp_kwargs)
-    for unit in iter_relay_units(model):
-        fully_shard(unit, **fsdp_kwargs)
+    units = list(iter_relay_units(model))
+    for i, unit in enumerate(units):
+        # Keep the last unit unsharded across the fwd->bwd boundary to save an AllGather.
+        unit_kwargs = (
+            {**fsdp_kwargs, "reshard_after_forward": False}
+            if i == len(units) - 1
+            else fsdp_kwargs
+        )
+        fully_shard(unit, **unit_kwargs)
     fully_shard([model.final_norm, model.out_proj], **fsdp_kwargs)
-    fully_shard(model, **fsdp_kwargs)
+    fully_shard(model, **{**fsdp_kwargs, "reshard_after_forward": False})
 
     if prefetch_depth > 0:
         from .engine import set_fsdp_prefetch_depth
@@ -1033,6 +1132,24 @@ def apply_fsdp_to_h3_model(
         install_fsdp_zero_missing_grads_guard(
             zero_fill=zero_missing_grads, debug_level=rs_debug_level
         )
+    return model
+
+
+def compile_h3_model(model: H3OmniModel) -> H3OmniModel:
+    """Compile dynamic-length SwiGLU & AdaLN sub-modules with ``torch.compile(dynamic=True)``.
+
+    Compiling leaf MLP/AdaLN modules rather than the whole ``RelayUnit`` avoids
+    graph breaks on Ulysses All-to-All, FlashAttention varlen, and Layer Relay
+    P2P autograd hooks while still fusing SwiGLU silu*mul and AdaLN index/mod ops
+    across variable sequence lengths ``T`` without recompilation.
+    """
+    for b in iter_inner_blocks(model):
+        if hasattr(b, "mlp"):
+            b.mlp = torch.compile(b.mlp, dynamic=True)
+        if hasattr(b, "adaln_proj"):
+            b.adaln_proj.forward_per_token = torch.compile(
+                b.adaln_proj.forward_per_token, dynamic=True
+            )
     return model
 
 
