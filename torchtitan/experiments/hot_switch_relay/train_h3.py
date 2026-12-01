@@ -60,6 +60,7 @@ from .h3_model import (
 )
 from .hot_switch_solver import (
     assignments_to_groups,
+    build_static_cp_assignments,
     compute_hot_switch_stats,
     compute_per_sample_weight,
     hot_switch_solve,
@@ -127,6 +128,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--num-layers", type=int, default=None)
     p.add_argument("--unit-layers", type=int, default=None)
     p.add_argument("--sp-sizes", type=str, default=None, help="Comma-separated SP sizes, e.g. 1,2,4,8")
+    p.add_argument(
+        "--static-cp-sp",
+        type=int,
+        default=None,
+        help="Fixed SP size for standard round-robin Static CP baseline arm (`static_cp` in --compare-modes)",
+    )
     p.add_argument("--outlier-threshold", type=float, default=None, help="Override Hot-Switch outlier_threshold")
     p.add_argument("--mode", choices=("static", "split", "relaym", "relay", "notransfer"), default=None)
     p.add_argument(
@@ -188,7 +195,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--lengths-file", type=str, default=None, help="Replay custom sample lengths (JSON or lines)")
     p.add_argument(
         "--workload-preset",
-        choices=("video_tiers", "discrete_pack", "long_tail_sp"),
+        choices=("video_tiers", "discrete_pack", "long_tail_sp", "ladder_3tier"),
         default=None,
         help="Generate a built-in MiniMax H3 multimodal workload for the active world_size",
     )
@@ -212,6 +219,7 @@ def _build_h3_route(
     rank: int,
     world: int,
     step_index: int,
+    static_cp_sp: int | None = None,
 ) -> tuple[Any, dict[str, Any]]:
     if hs_cfg.cost_model_type == "h3_flops":
         q, l = h3_cost_ql(arch)
@@ -230,18 +238,26 @@ def _build_h3_route(
             "l": hs_cfg.cost_l,
         }
 
-    assignments = hot_switch_solve(
-        lengths=lengths,
-        flops=flops,
-        dp_world_size=world,
-        all_possible_sp_sizes=hs_cfg.all_possible_sp_sizes,
-        num_heads=arch.num_attention_heads,
-        outlier_threshold=hs_cfg.outlier_threshold,
-        pack_shorts_into_long_buckets=hs_cfg.pack_shorts_into_long_buckets,
-        usp_ulysses_degree=hs_cfg.usp_ulysses_degree,
-        solver_variant=hs_cfg.solver_variant,
-        skew_gain=hs_cfg.skew_gain,
-    )
+    if static_cp_sp is not None:
+        assignments = build_static_cp_assignments(
+            lengths=lengths,
+            flops=flops,
+            dp_world_size=world,
+            sp_size=static_cp_sp,
+        )
+    else:
+        assignments = hot_switch_solve(
+            lengths=lengths,
+            flops=flops,
+            dp_world_size=world,
+            all_possible_sp_sizes=hs_cfg.all_possible_sp_sizes,
+            num_heads=arch.num_attention_heads,
+            outlier_threshold=hs_cfg.outlier_threshold,
+            pack_shorts_into_long_buckets=hs_cfg.pack_shorts_into_long_buckets,
+            usp_ulysses_degree=hs_cfg.usp_ulysses_degree,
+            solver_variant=hs_cfg.solver_variant,
+            skew_gain=hs_cfg.skew_gain,
+        )
     my = assignments[rank]
     groups = assignments_to_groups(assignments)
     stats = compute_hot_switch_stats(
@@ -250,7 +266,7 @@ def _build_h3_route(
     # Local SP rank within my C5-aligned group
     sp_local_rank = rank % my.sp_size
     relay_route = {
-        "key": (step_index, 0),
+        "key": (step_index, 1 if static_cp_sp is not None else 0),
         "groups": groups,
         "cost": {i: float(flops[i]) for i in range(len(lengths))},
         "tokens": {i: int(lengths[i]) for i in range(len(lengths))},
@@ -308,6 +324,13 @@ def main(argv: list[str] | None = None) -> None:
         )
 
         # ── Hot-Switch config & SP ProcessGroup manager ───────────────────
+        compare_mode_list = (
+            [m.strip() for m in args.compare_modes.split(",") if m.strip()]
+            if args.compare_modes
+            else []
+        )
+        need_static_cp = "static_cp" in compare_mode_list
+
         if args.sp_sizes is not None:
             sp_sizes = [int(x) for x in args.sp_sizes.split(",") if x.strip()]
         else:
@@ -316,6 +339,22 @@ def main(argv: list[str] | None = None) -> None:
         sp_sizes = sorted({s for s in sp_sizes if s <= world and world % s == 0 and arch.num_attention_heads % s == 0})
         if not sp_sizes:
             sp_sizes = [1]
+
+        req_scp = int(
+            args.static_cp_sp
+            if args.static_cp_sp is not None
+            else hs_c.get("static_cp_sp", min(4, max(sp_sizes)))
+        )
+        # Clamp static_cp_sp to a valid divisor of world & num_attention_heads
+        static_cp_sp = req_scp
+        while static_cp_sp > 1 and (
+            static_cp_sp > world
+            or world % static_cp_sp != 0
+            or arch.num_attention_heads % static_cp_sp != 0
+        ):
+            static_cp_sp //= 2
+        if need_static_cp and static_cp_sp not in sp_sizes:
+            sp_sizes = sorted(set(sp_sizes) | {static_cp_sp})
 
         validate_hot_switch_config(
             use_packing=True,
@@ -482,15 +521,17 @@ def main(argv: list[str] | None = None) -> None:
         if custom_lengths is None and args.workload_preset is not None:
             from .workload_gen import generate_workload
 
+            _presets = ("video_tiers", "discrete_pack", "long_tail_sp", "ladder_3tier")
             custom_lengths = generate_workload(
                 args.workload_preset,
                 world_size=world,
                 steps=total_steps,
-                seed=2026 + ("video_tiers", "discrete_pack", "long_tail_sp").index(args.workload_preset) * 101,
+                seed=2026 + _presets.index(args.workload_preset) * 101,
                 align_multiple=align_mult,
             )
 
         prepared = []
+        prepared_static_cp = []
         step_lengths_log: list[list[int]] = []
         for s in range(total_steps):
             exp_lens = custom_lengths[s % len(custom_lengths)] if custom_lengths else None
@@ -537,6 +578,28 @@ def main(argv: list[str] | None = None) -> None:
             else:
                 hw_flops = 4.0 * (gemm_fwd + attn_fwd)
             prepared.append((local_batch, relay_route, hs_stats, s_total, model_flops, hw_flops))
+            if need_static_cp:
+                (my_scp, sp_lr_scp, hs_scp), rr_scp = _build_h3_route(
+                    lengths,
+                    hs_cfg=hs_cfg,
+                    arch=arch,
+                    rank=rank,
+                    world=world,
+                    step_index=s,
+                    static_cp_sp=static_cp_sp,
+                )
+                lb_scp = shard_h3_local_batch(
+                    lats,
+                    tgts,
+                    mods,
+                    ts,
+                    local_indices=my_scp.sample_indices,
+                    sp_size=my_scp.sp_size,
+                    sp_local_rank=sp_lr_scp,
+                )
+                prepared_static_cp.append(
+                    (lb_scp, rr_scp, hs_scp, s_total, model_flops, hw_flops)
+                )
 
         def _zero_grads():
             for p in model.parameters():
@@ -629,23 +692,25 @@ def main(argv: list[str] | None = None) -> None:
 
         if args.compare_modes:
             # Multi-arm benchmark on identical weights & batches (no optimizer update between arms)
-            modes = [m.strip() for m in args.compare_modes.split(",") if m.strip()]
+            modes = compare_mode_list
             arm_results: dict[str, Any] = {}
             base_sel = RUNTIME.sel
             for mode in modes:
-                RUNTIME.mode = mode
-                RUNTIME.sel = base_sel
+                is_scp = mode == "static_cp"
+                RUNTIME.mode = "static" if is_scp else mode
+                RUNTIME.sel = False if is_scp else base_sel
                 RUNTIME.plan_cache.clear()
                 if device.type == "cuda":
                     torch.cuda.reset_peak_memory_stats(device)
                 step_ms_list, tflops_list, hw_tflops_list, bytes_list = [], [], [], []
                 calls_list, gpu_imbal_list = [], []
                 last_loss = 0.0
-                for s, (lb, rr, _hs, s_tok, m_flops, h_flops) in enumerate(prepared):
+                arm_prepared = prepared_static_cp if is_scp else prepared
+                for s, (lb, rr, _hs, s_tok, m_flops, h_flops) in enumerate(arm_prepared):
                     # During warmup of any relay arm, force sel=False so NCCL P2P channels,
                     # relay send/recv buffers, and packed block shapes are always warmed up
                     # before timed steps begin (avoiding first-selected-step cold-start spikes).
-                    if mode not in ("static", "notransfer") and base_sel:
+                    if mode not in ("static_cp", "static", "notransfer") and base_sel:
                         if s < warmup_steps:
                             RUNTIME.sel = False
                         elif s == warmup_steps:
@@ -794,6 +859,30 @@ def main(argv: list[str] | None = None) -> None:
                             f"mem={rec['peak_mem_gib']:.2f} GiB ({rec['mem_overhead_gib']:+.2f})",
                             flush=True,
                         )
+            if "static_cp" in arm_results:
+                scp_ms = arm_results["static_cp"]["avg_step_ms"]
+                for m, rec in arm_results.items():
+                    s_scp = scp_ms / max(rec["avg_step_ms"], 1e-9)
+                    rec["speedup_vs_static_cp"] = round(s_scp, 4)
+                    rec["gain_vs_static_cp_pct"] = round((s_scp - 1.0) * 100.0, 2)
+                if rank == 0:
+                    parts = [f"Static CP (SP={static_cp_sp}) 1.0000x"]
+                    if "static" in arm_results:
+                        parts.append(
+                            f"DynCP v1 (static) {arm_results['static']['speedup_vs_static_cp']:.4f}x"
+                        )
+                    for rm_key in ("relaym", "relay"):
+                        if rm_key in arm_results:
+                            extra = (
+                                f" | Relay/DynCP={arm_results[rm_key]['speedup_vs_v1']:.4f}x"
+                                if "speedup_vs_v1" in arm_results[rm_key]
+                                else ""
+                            )
+                            parts.append(
+                                f"+TailRelay ({rm_key}) {arm_results[rm_key]['speedup_vs_static_cp']:.4f}x{extra}"
+                            )
+                            break
+                    print(f"[h3-ladder] {' -> '.join(parts)}", flush=True)
             summary["arms"] = arm_results
         else:
             # Real AdamW training loop with cosine/linear LR schedule & grad clipping

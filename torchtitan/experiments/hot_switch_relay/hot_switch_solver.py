@@ -595,6 +595,40 @@ def hot_switch_solve(
     return assignments  # type: ignore[return-value]
 
 
+def build_static_cp_assignments(
+    lengths: Sequence[int],
+    flops: Sequence[float],
+    dp_world_size: int,
+    sp_size: int,
+) -> list[BucketAssignment]:
+    """Standard round-robin fixed-SP assignment (no cross-DP LPT bin-packing).
+
+    Matches the standard Static CP baseline (``MVB4_STATIC_CP_STANDARD=1``):
+    divides ``dp_world_size`` into ``ng = dp_world_size // sp_size`` fixed
+    SP groups and assigns sample ``i`` to group ``i % ng``.
+    """
+    sp = int(sp_size)
+    if sp < 1 or dp_world_size % sp != 0:
+        raise ValueError(
+            f"static_cp requires dp_world_size ({dp_world_size}) divisible by sp_size ({sp})"
+        )
+    ng = dp_world_size // sp
+    assignments: list[BucketAssignment | None] = [None] * dp_world_size
+    for g in range(ng):
+        b_ids = [i for i in range(len(lengths)) if i % ng == g]
+        b_len = int(sum(lengths[i] for i in b_ids))
+        b_flops = float(sum(flops[i] for i in b_ids)) / sp
+        for r in range(g * sp, (g + 1) * sp):
+            assignments[r] = BucketAssignment(
+                sample_indices=list(b_ids),
+                sp_size=sp,
+                dp_rank=r,
+                fwd_flops=b_flops,
+                total_length=b_len,
+            )
+    return assignments  # type: ignore[return-value]
+
+
 def assignments_to_groups(
     assignments: Sequence[BucketAssignment],
 ) -> list[tuple[int, int, list[int]]]:

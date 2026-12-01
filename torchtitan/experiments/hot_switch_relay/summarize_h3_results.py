@@ -123,6 +123,36 @@ def build_markdown_report(records: list[dict[str, Any]]) -> str:
             f"| `{ws.get('sp_size_hist', {})}` |"
         )
 
+    scp_recs = [r for r in records if "static_cp" in r.get("arms", {})]
+    if scp_recs:
+        lines.extend(
+            [
+                "",
+                "## 3-Tier Ladder: Static CP (`1.00x`) -> Dynamic CP v1 (`static`) -> +TailRelay (`relaym`)",
+                "",
+                "| Workload | Static CP (ms / MFU) | DynCP v1 (ms / MFU) | +TailRelay (ms / MFU) | **DynCP / Static CP** | **+TailRelay / Static CP** | Relay / DynCP |",
+                "|---|---:|---:|---:|---:|---:|---:|",
+            ]
+        )
+        for rec in scp_recs:
+            wl = rec.get("workload", "unknown")
+            arms = rec.get("arms", {})
+            scp = arms.get("static_cp", {})
+            st = arms.get("static", {})
+            rm = arms.get("relaym", arms.get("relay", {}))
+            dyn_s = st.get("speedup_vs_static_cp")
+            rel_s = rm.get("speedup_vs_static_cp")
+            rd_s = rm.get("speedup_vs_v1")
+            lines.append(
+                f"| `{wl}` "
+                f"| {scp.get('avg_step_ms', 0):.1f} ms / {scp.get('mfu_pct', 0):.2f}% "
+                f"| {st.get('avg_step_ms', 0):.1f} ms / {st.get('mfu_pct', 0):.2f}% "
+                f"| {rm.get('avg_step_ms', 0):.1f} ms / {rm.get('mfu_pct', 0):.2f}% "
+                f"| **{f'{dyn_s:.4f}x' if dyn_s is not None else '—'}** "
+                f"| **{f'{rel_s:.4f}x' if rel_s is not None else '—'}** "
+                f"| {f'{rd_s:.4f}x' if rd_s is not None else '—'} |"
+            )
+
     return "\n".join(lines) + "\n"
 
 

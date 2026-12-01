@@ -148,8 +148,61 @@ def generate_workload(
             rows.append(lens)
         return rows
 
+    if preset == "ladder_3tier":
+        # 3-tier benchmark ladder (Static CP -> DynCP v1 -> +TailRelay) with natural
+        # per-step diversity: 2 balanced steps (selector OFF -> 0 regression),
+        # medium discrete-pack steps, and heavy-tail steps (peak >= 1.5x).
+        # Pattern aligns with 2 warmup + 14 bench steps (cycles cleanly for longer runs).
+        pattern = [
+            "medium", "medium",
+            "medium", "heavy", "balanced", "medium", "medium",
+            "medium", "heavy", "medium", "balanced", "medium",
+            "medium", "heavy", "medium", "medium",
+        ]
+        for s in range(steps):
+            reg = pattern[s % len(pattern)]
+            if reg == "balanced":
+                lens = [
+                    _round_up(rng.uniform(11200 * ts, 12400 * ts), align)
+                    for _ in range(world_size)
+                ]
+            elif reg == "medium":
+                n_long = rng.randint(
+                    max(1, int(round(0.45 * scale))),
+                    max(2, int(round(0.85 * scale))),
+                )
+                free_ranks = max(1, world_size - 2 * n_long)
+                n_med = max(
+                    free_ranks + 1,
+                    int(round(free_ranks * rng.uniform(1.36, 1.46))),
+                )
+                lens = (
+                    [_round_up(rng.uniform(16500 * ts, 20000 * ts), align) for _ in range(n_long)]
+                    + [_round_up(rng.uniform(6800 * ts, 9600 * ts), align) for _ in range(n_med)]
+                )
+                rng.shuffle(lens)
+            else:
+                n_ultra = max(1, int(round(0.25 * scale))) if world_size >= 16 else 0
+                n_long = rng.randint(
+                    max(1, int(round(0.45 * scale))),
+                    max(2, int(round(0.75 * scale))),
+                )
+                free_ranks = max(2, world_size - 4 * n_ultra - 2 * n_long)
+                n_med = max(
+                    free_ranks + 1,
+                    int(round(free_ranks * rng.uniform(1.38, 1.48))),
+                )
+                lens = (
+                    [_round_up(rng.uniform(21000 * ts, 24000 * ts), align) for _ in range(n_ultra)]
+                    + [_round_up(rng.uniform(15500 * ts, 18500 * ts), align) for _ in range(n_long)]
+                    + [_round_up(rng.uniform(6600 * ts, 9400 * ts), align) for _ in range(n_med)]
+                )
+                rng.shuffle(lens)
+            rows.append(lens)
+        return rows
+
     raise ValueError(
-        f"Unknown preset {preset!r}. Expected one of: video_tiers, discrete_pack, long_tail_sp"
+        f"Unknown preset {preset!r}. Expected one of: video_tiers, discrete_pack, long_tail_sp, ladder_3tier"
     )
 
 
@@ -287,7 +340,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     p.add_argument(
         "--preset",
-        choices=("video_tiers", "discrete_pack", "long_tail_sp", "all"),
+        choices=("video_tiers", "discrete_pack", "long_tail_sp", "ladder_3tier", "all"),
         default="all",
     )
     p.add_argument("--world-size", type=int, default=8)
@@ -313,7 +366,7 @@ def main(argv: list[str] | None = None) -> None:
         return
 
     presets = (
-        ["video_tiers", "discrete_pack", "long_tail_sp"]
+        ["video_tiers", "discrete_pack", "long_tail_sp", "ladder_3tier"]
         if args.preset == "all"
         else [args.preset]
     )

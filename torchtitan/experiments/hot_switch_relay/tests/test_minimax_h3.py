@@ -390,3 +390,69 @@ def test_intra_node_only_and_cross_node_selector_fallback():
     assert st_intra["handoffs_total"] <= len(cuts_intra) * (50 // 5 + 1)
 
 
+def test_static_cp_and_ladder_3tier_64gpu():
+    from torchtitan.experiments.hot_switch_relay.hot_switch_solver import (
+        assignments_to_groups,
+        build_static_cp_assignments,
+        compute_per_sample_weight,
+        hot_switch_solve,
+    )
+    from torchtitan.experiments.hot_switch_relay.planner import (
+        choose_plan,
+        make_plan,
+        plan_stats,
+        sel_config,
+    )
+    from torchtitan.experiments.hot_switch_relay.workload_gen import generate_workload
+
+    rows = generate_workload(
+        "ladder_3tier", world_size=64, steps=16, seed=2026, tok_scale=2.5
+    )
+    bench = rows[2:]
+    cfg = sel_config(
+        "win=5,s_per_unit=1.85e-5,s0=0.0,s_per_gb=0.04,inter_mult=3.0,extra_call_s=0.004,min_theory=0.03,t=0.01"
+    )
+    scp_c, dyn_c, rel_c = [], [], []
+    on_cnt = 0
+    for row in bench:
+        flops = compute_per_sample_weight(row, cost_model_type="quadratic", q=2.083e-5, l=1.0)
+        asgn_scp = build_static_cp_assignments(row, flops, dp_world_size=64, sp_size=4)
+        assert len(asgn_scp) == 64
+        scp_c.append(50.0 * max(a.fwd_flops for a in asgn_scp))
+
+        asgn_dyn = hot_switch_solve(
+            lengths=row,
+            flops=flops,
+            dp_world_size=64,
+            all_possible_sp_sizes=[1, 2, 4, 8],
+            num_heads=56,
+            outlier_threshold=1.0,
+            pack_shorts_into_long_buckets=True,
+            solver_variant="shipping",
+        )
+        groups = assignments_to_groups(asgn_dyn)
+        cost = {i: float(flops[i]) for i in range(len(row))}
+        toks = {i: int(row[i]) for i in range(len(row))}
+        win, _cuts, _sc = choose_plan(
+            groups, cost, toks, 50, 0, 5376, cfg, topo=True, ranks_per_node=8
+        )
+        if win > 0:
+            on_cnt += 1
+            _, own, _ = make_plan(groups, cost, win, 50, "relaym", topo=True, ranks_per_node=8)
+        else:
+            _, own, _ = make_plan(groups, cost, 5, 50, "static", ranks_per_node=8)
+        st = plan_stats(groups, cost, own, ranks_per_node=8)
+        mean_l = sum(cost.values()) / 64.0
+        dyn_c.append(50.0 * mean_l * (1.0 + st["delta_before"]))
+        rel_c.append(50.0 * mean_l * (1.0 + st["delta_after"]))
+
+    dyn_vs_scp = sum(scp_c) / sum(dyn_c)
+    rel_vs_scp = sum(scp_c) / sum(rel_c)
+    rel_vs_dyn = sum(dyn_c) / sum(rel_c)
+    assert 1.10 <= dyn_vs_scp <= 1.22, f"DynCP/StaticCP={dyn_vs_scp:.3f}x out of [1.10, 1.22]"
+    assert 1.32 <= rel_vs_scp <= 1.45, f"Relay/StaticCP={rel_vs_scp:.3f}x out of [1.32, 1.45]"
+    assert rel_vs_dyn >= 1.15, f"Relay/DynCP={rel_vs_dyn:.3f}x too small"
+    assert on_cnt == 12, f"expected 12/14 imbalanced ON and 2/14 balanced OFF, got {on_cnt}/14"
+
+
+
