@@ -797,6 +797,13 @@ def _h3_relay_forward(
     )
     sel = rt.sel and rt.mode in ("relaym", "notransfer")
     cfg_sel = sel_config(rt.sel_cfg) if sel else None
+    if (
+        cfg_sel is not None
+        and rt.auto_s_per_unit is not None
+        and "s_per_unit=" not in (rt.sel_cfg or "")
+    ):
+        cfg_sel["s_per_unit"] = float(rt.auto_s_per_unit)
+        cfg_sel["s0"] = 0.0
     key = (
         rt.route["key"],
         rt.mode,
@@ -827,8 +834,13 @@ def _h3_relay_forward(
             )
             n_plan = win or n_plan
             owner, split = owner_table(cuts, groups, n_plan, total, rt.mode), ()
+            crit_s_step = total * max(
+                (sum(cost[s] for s in sids) / sp for _, sp, sids in groups),
+                default=0.0,
+            )
+            est_s = cfg_sel["s0"] + cfg_sel["s_per_unit"] * crit_s_step
             choice = (
-                f" sel={'w%d' % win if win else 'static'} "
+                f" sel={'w%d' % win if win else 'static'} est={est_s:.1f}s "
                 + " ".join(
                     f"w{n}:{s:+.4f}/th{th:+.4f}/gb{gb:.4f}"
                     for n, (s, th, gb) in sorted(scores.items())

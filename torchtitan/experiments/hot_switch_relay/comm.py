@@ -133,6 +133,7 @@ class RelayRuntime:
     pack_coresident: bool = True
     sel: bool = False
     sel_cfg: str = ""
+    auto_s_per_unit: float | None = None
     xfer: str = "native"  # native | bf16 | fp8
     bwd: str = "v6"  # v5 | v6
     bwd_lag: int = 2
@@ -167,6 +168,7 @@ class RelayRuntime:
         self.pack_coresident = cfg.pack_coresident
         self.sel = cfg.sel
         self.sel_cfg = cfg.sel_cfg
+        self.auto_s_per_unit = None
         self.xfer = cfg.xfer
         self.bwd = cfg.bwd
         self.bwd_lag = cfg.bwd_lag

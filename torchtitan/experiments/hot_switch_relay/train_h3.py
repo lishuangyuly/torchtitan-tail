@@ -631,8 +631,10 @@ def main(argv: list[str] | None = None) -> None:
             # Multi-arm benchmark on identical weights & batches (no optimizer update between arms)
             modes = [m.strip() for m in args.compare_modes.split(",") if m.strip()]
             arm_results: dict[str, Any] = {}
+            base_sel = RUNTIME.sel
             for mode in modes:
                 RUNTIME.mode = mode
+                RUNTIME.sel = base_sel
                 RUNTIME.plan_cache.clear()
                 if device.type == "cuda":
                     torch.cuda.reset_peak_memory_stats(device)
@@ -640,6 +642,15 @@ def main(argv: list[str] | None = None) -> None:
                 calls_list, gpu_imbal_list = [], []
                 last_loss = 0.0
                 for s, (lb, rr, _hs, s_tok, m_flops, h_flops) in enumerate(prepared):
+                    # During warmup of any relay arm, force sel=False so NCCL P2P channels,
+                    # relay send/recv buffers, and packed block shapes are always warmed up
+                    # before timed steps begin (avoiding first-selected-step cold-start spikes).
+                    if mode not in ("static", "notransfer") and base_sel:
+                        if s < warmup_steps:
+                            RUNTIME.sel = False
+                        elif s == warmup_steps:
+                            RUNTIME.sel = base_sel
+                            RUNTIME.plan_cache.clear()
                     _zero_grads()
                     dist.barrier()
                     _sync(device)
@@ -669,7 +680,32 @@ def main(argv: list[str] | None = None) -> None:
                         bytes_list.append(int(b_sum.item()))
                         calls_list.append(float(c_sum.item()))
                         gpu_imbal_list.append(gpu_imbal)
+                RUNTIME.sel = base_sel
                 avg_ms = sum(step_ms_list) / max(1, len(step_ms_list))
+                # Auto-calibrate selector's s_per_unit from the measured static arm step time
+                # (all ranks use the identical all_gathered dt_max average -> collective-safe).
+                if mode == "static" and step_ms_list:
+                    bench_prep = prepared[warmup_steps:] if warmup_steps < len(prepared) else prepared
+                    crit_vals = [
+                        arch.num_layers
+                        * max(
+                            (
+                                sum(rr_i["cost"][sid] for sid in sids) / sp
+                                for _, sp, sids in rr_i["groups"]
+                            ),
+                            default=0.0,
+                        )
+                        for _lb_i, rr_i, *_ in bench_prep
+                    ]
+                    mean_crit = sum(crit_vals) / max(1, len(crit_vals))
+                    if mean_crit > 0.0 and avg_ms > 0.0:
+                        RUNTIME.auto_s_per_unit = (avg_ms / 1000.0) / mean_crit
+                        if rank == 0:
+                            print(
+                                f"[h3-sel-calib] auto_s_per_unit={RUNTIME.auto_s_per_unit:.4e} "
+                                f"(static_avg={avg_ms / 1000.0:.2f}s, mean_crit={mean_crit:.1f})",
+                                flush=True,
+                            )
                 sorted_ms = sorted(step_ms_list) if step_ms_list else [0.0]
                 p50_ms = sorted_ms[len(sorted_ms) // 2]
                 p90_ms = sorted_ms[min(len(sorted_ms) - 1, int(0.9 * len(sorted_ms)))]
