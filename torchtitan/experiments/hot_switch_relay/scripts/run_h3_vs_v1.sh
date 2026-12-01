@@ -53,7 +53,13 @@ if [[ -z "${CONFIG:-}" ]]; then
 fi
 
 WORKLOADS="${WORKLOADS:-video_tiers discrete_pack long_tail_sp}"
-UNIT_LAYERS="${UNIT_LAYERS:-4}"
+if [[ -z "${UNIT_LAYERS:-}" ]]; then
+  if [[ "${CONFIG}" == *"8gpu.toml" ]]; then
+    UNIT_LAYERS=4
+  else
+    UNIT_LAYERS=5
+  fi
+fi
 OUTLIER_THRESHOLD="${OUTLIER_THRESHOLD:-1.0}"
 WARMUP="${WARMUP:-2}"
 STEPS="${STEPS:-14}"

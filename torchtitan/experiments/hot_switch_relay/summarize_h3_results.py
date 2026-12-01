@@ -95,10 +95,10 @@ def build_markdown_report(records: list[dict[str, Any]]) -> str:
     lines.extend(
         [
             "",
-            "## Standard 3x MFU (%) / Throughput (TFLOP/s per GPU) & Peak Memory",
+            "## Standard 3x MFU (%) / Throughput / Packing Calls & Per-Rank GPU Imbalance",
             "",
-            "| Workload | v1 MFU (%) | Relay MFU (%) | NT MFU (%) | Relay HFU (%) | v1 TF/s/GPU | Relay TF/s/GPU | v1 Peak Mem (GiB) | Relay Peak Mem (GiB) | SP Sizes Used |",
-            "|---|---:|---:|---:|---:|---:|---:|---:|---:|---|",
+            "| Workload | v1 MFU (%) | Relay MFU (%) | NT MFU (%) | Relay HFU (%) | v1 Blk Calls | Relay Blk Calls | v1 GPU Imbal | Relay GPU Imbal | v1 Peak Mem (GiB) | Relay Peak Mem (GiB) | SP Sizes Used |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|",
         ]
     )
     for rec in records:
@@ -114,8 +114,10 @@ def build_markdown_report(records: list[dict[str, Any]]) -> str:
             f"| **{rm.get('mfu_pct', 0):.2f}%** "
             f"| {nt.get('mfu_pct', 0):.2f}% "
             f"| {rm.get('hfu_pct', 0):.2f}% "
-            f"| {st.get('tflops_per_rank', 0):.1f} "
-            f"| {rm.get('tflops_per_rank', 0):.1f} "
+            f"| {st.get('avg_block_calls', 0):.0f} "
+            f"| {rm.get('avg_block_calls', 0):.0f} "
+            f"| {st.get('gpu_time_imbal_pct', 0):.2f}% "
+            f"| {rm.get('gpu_time_imbal_pct', 0):.2f}% "
             f"| {st.get('peak_mem_gib', 0):.2f} "
             f"| {rm.get('peak_mem_gib', 0):.2f} "
             f"| `{ws.get('sp_size_hist', {})}` |"

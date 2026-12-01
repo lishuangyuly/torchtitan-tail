@@ -140,7 +140,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--xfer", choices=("native", "bf16", "fp8"), default=None)
     p.add_argument("--topo", action="store_true", default=None)
     p.add_argument("--no-topo", dest="topo", action="store_false")
+    p.add_argument("--intra-node-only", action="store_true", default=None)
+    p.add_argument("--pack-coresident", action="store_true", default=None)
+    p.add_argument("--no-pack-coresident", dest="pack_coresident", action="store_false")
     p.add_argument("--sel", action="store_true", default=None)
+    p.add_argument("--no-sel", dest="sel", action="store_false")
     p.add_argument("--sel-cfg", type=str, default=None)
     p.add_argument("--fsdp", action="store_true", default=None)
     p.add_argument("--no-fsdp", dest="fsdp", action="store_false")
@@ -385,7 +389,17 @@ def main(argv: list[str] | None = None) -> None:
             xfer=args.xfer or str(rel_c.get("xfer", "native")),
             topo=bool(args.topo if args.topo is not None else rel_c.get("topo", True)),
             ranks_per_node=ranks_per_node,
+            intra_node_only=bool(
+                args.intra_node_only
+                if args.intra_node_only is not None
+                else rel_c.get("intra_node_only", False)
+            ),
             no_swap=bool(rel_c.get("no_swap", False)),
+            pack_coresident=bool(
+                args.pack_coresident
+                if args.pack_coresident is not None
+                else rel_c.get("pack_coresident", True)
+            ),
             sel=bool(args.sel if args.sel is not None else rel_c.get("sel", False)),
             sel_cfg=args.sel_cfg if args.sel_cfg is not None else str(rel_c.get("sel_cfg", "")),
             inc_hist=bool(rel_c.get("inc_hist", False)),
@@ -623,6 +637,7 @@ def main(argv: list[str] | None = None) -> None:
                 if device.type == "cuda":
                     torch.cuda.reset_peak_memory_stats(device)
                 step_ms_list, tflops_list, hw_tflops_list, bytes_list = [], [], [], []
+                calls_list, gpu_imbal_list = [], []
                 last_loss = 0.0
                 for s, (lb, rr, _hs, s_tok, m_flops, h_flops) in enumerate(prepared):
                     _zero_grads()
@@ -632,16 +647,28 @@ def main(argv: list[str] | None = None) -> None:
                     last_loss = _fwd_bwd(lb, rr)
                     _sync(device)
                     dt_s = time.perf_counter() - t0
-                    t_max = torch.tensor([dt_s], device=device, dtype=torch.float64)
-                    dist.all_reduce(t_max, op=dist.ReduceOp.MAX)
+                    t_local = torch.tensor([dt_s], device=device, dtype=torch.float64)
+                    t_all = [torch.zeros_like(t_local) for _ in range(world)]
+                    dist.all_gather(t_all, t_local)
+                    rank_dts = [float(x.item()) for x in t_all]
+                    dt_max = max(rank_dts)
+                    dt_mean = sum(rank_dts) / max(1, len(rank_dts))
+                    gpu_imbal = (dt_max / max(dt_mean, 1e-12) - 1.0) * 100.0
                     b_sum = torch.tensor([COMM.bytes_sent], device=device, dtype=torch.int64)
                     dist.all_reduce(b_sum, op=dist.ReduceOp.SUM)
+                    c_sum = torch.tensor(
+                        [float(COMM.block_calls) / max(1, lb.sp_size)],
+                        device=device,
+                        dtype=torch.float64,
+                    )
+                    dist.all_reduce(c_sum, op=dist.ReduceOp.SUM)
                     if s >= warmup_steps:
-                        dt_max = float(t_max.item())
                         step_ms_list.append(dt_max * 1e3)
                         tflops_list.append(m_flops / max(dt_max, 1e-9) / 1e12 / world)
                         hw_tflops_list.append(h_flops / max(dt_max, 1e-9) / 1e12 / world)
                         bytes_list.append(int(b_sum.item()))
+                        calls_list.append(float(c_sum.item()))
+                        gpu_imbal_list.append(gpu_imbal)
                 avg_ms = sum(step_ms_list) / max(1, len(step_ms_list))
                 sorted_ms = sorted(step_ms_list) if step_ms_list else [0.0]
                 p50_ms = sorted_ms[len(sorted_ms) // 2]
@@ -652,6 +679,8 @@ def main(argv: list[str] | None = None) -> None:
                 mfu_pct = (100.0 * avg_tflops / peak_tflops) if peak_tflops > 0 else 0.0
                 hfu_pct = (100.0 * avg_hw_tflops / peak_tflops) if peak_tflops > 0 else 0.0
                 avg_mb = (sum(bytes_list) / max(1, len(bytes_list))) / (1024.0 * 1024.0)
+                avg_calls = sum(calls_list) / max(1, len(calls_list))
+                avg_gpu_imbal = sum(gpu_imbal_list) / max(1, len(gpu_imbal_list))
                 mem_gib = (
                     torch.cuda.max_memory_allocated(device) / (1024.0**3)
                     if device.type == "cuda"
@@ -668,13 +697,17 @@ def main(argv: list[str] | None = None) -> None:
                     "mfu_pct": round(mfu_pct, 2),
                     "hfu_pct": round(hfu_pct, 2),
                     "comm_total_mb": round(avg_mb, 3),
+                    "avg_block_calls": round(avg_calls, 1),
+                    "gpu_time_imbal_pct": round(avg_gpu_imbal, 2),
                     "peak_mem_gib": round(mem_gib, 3),
                     "last_loss": round(last_loss, 6),
                 }
                 if rank == 0:
                     print(
                         f"[h3-arm] mode={mode:<10} bwd={relay_cfg.bwd} xfer={relay_cfg.xfer} "
+                        f"pack={int(relay_cfg.pack_coresident)} "
                         f"avg_step_ms={avg_ms:.2f} (p50={p50_ms:.2f} p90={p90_ms:.2f}) "
+                        f"gpu_imbal={avg_gpu_imbal:.2f}% blk_calls={avg_calls:.0f} "
                         f"tflops_3x/rk={avg_tflops:.2f} MFU={mfu_pct:.2f}% HFU={hfu_pct:.2f}% "
                         f"comm_MB={avg_mb:.3f} peak_mem_GiB={mem_gib:.2f} loss={last_loss:.6f}",
                         flush=True,
@@ -806,33 +839,39 @@ def main(argv: list[str] | None = None) -> None:
         # ── Optional 5-pass numerical gate ────────────────────────────────
         run_gate = bool(args.gate if args.gate is not None else trn_c.get("run_gate", False))
         if run_gate:
+            prev_sel = RUNTIME.sel
+            RUNTIME.sel = False
             RUNTIME.mode = relay_mode if relay_mode not in ("static", "notransfer") else "relaym"
             RUNTIME.plan_cache.clear()
-            # Prefer a step where the relay planner actually moves samples across groups.
-            from .planner import relay_search as _relay_search
+            try:
+                # Prefer a step where the relay planner actually moves samples across groups.
+                from .planner import relay_search as _relay_search
 
-            gate_lb, gate_rr = prepared[-1][0], prepared[-1][1]
-            best_score = (-1, -1.0)
-            for lb, rr, hs_st, _, _, _ in prepared:
-                n_mov = len(
-                    _relay_search(
-                        rr["cost"],
-                        rr["groups"],
-                        unit_layers,
-                        topo=relay_cfg.topo,
-                        allow_swap=not relay_cfg.no_swap,
-                        ranks_per_node=relay_cfg.ranks_per_node,
+                gate_lb, gate_rr = prepared[-1][0], prepared[-1][1]
+                best_score = (-1, -1.0)
+                for lb, rr, hs_st, _, _, _ in prepared:
+                    n_mov = len(
+                        _relay_search(
+                            rr["cost"],
+                            rr["groups"],
+                            unit_layers,
+                            topo=relay_cfg.topo,
+                            allow_swap=not relay_cfg.no_swap,
+                            ranks_per_node=relay_cfg.ranks_per_node,
+                            intra_node_only=relay_cfg.intra_node_only,
+                        )
                     )
+                    cand = (n_mov, float(hs_st.get("flops_imbalance_ratio", 1.0)))
+                    if cand > best_score:
+                        best_score = cand
+                        gate_lb, gate_rr = lb, rr
+                res = run_relay_gate(
+                    model=model,
+                    fwd_bwd_fn=lambda: _fwd_bwd(gate_lb, gate_rr),
+                    zero_grad_fn=_zero_grads,
                 )
-                cand = (n_mov, float(hs_st.get("flops_imbalance_ratio", 1.0)))
-                if cand > best_score:
-                    best_score = cand
-                    gate_lb, gate_rr = lb, rr
-            res = run_relay_gate(
-                model=model,
-                fwd_bwd_fn=lambda: _fwd_bwd(gate_lb, gate_rr),
-                zero_grad_fn=_zero_grads,
-            )
+            finally:
+                RUNTIME.sel = prev_sel
             summary["gate"] = {
                 "passed": res.passed,
                 "bad": res.bad,

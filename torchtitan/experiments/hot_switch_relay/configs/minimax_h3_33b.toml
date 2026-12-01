@@ -62,17 +62,19 @@ skew_gain = 0.0
 enabled = true
 # Modes: static | split | relaym | relay | notransfer
 mode = "relaym"
-# FSDP2 unit depth (N=2 => 25 FSDP units for 50 layers; N=4 also supported)
-n_layers = 2
+# FSDP2 unit depth (N=5 => 10 FSDP units for 50 layers; cuts handoffs 2.4x vs N=2)
+n_layers = 5
 policy = "sendfirst"
 # v6 backward engine: _EarlyPost + _WaitGrad + unit_out_hook + deadlock-free FIFO
 bwd = "v6"
 # Forward wire format: native | bf16 | fp8
 xfer = "native"
 topo = true
+intra_node_only = false
 no_swap = false
-sel = false
-sel_cfg = "win=2+4"
+pack_coresident = true
+sel = true
+sel_cfg = "win=5,s_per_gb=0.04,inter_mult=3.0,extra_call_s=0.004,min_theory=0.03,t=0.01"
 inc_hist = false
 nccl_ctas = 0
 log_plan = true

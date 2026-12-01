@@ -93,6 +93,9 @@ class StepState:
     hist_fn: Callable | None = None
     inc_cache: dict = field(default_factory=dict)
     inc_prewrap: dict = field(default_factory=dict)
+    # Optional co-resident packed compute:
+    # (layer, segids, flats_list, ctxs_dict, block) -> list[state_list]
+    compute_packed_fn: Callable | None = None
 
 
 STEP: StepState | None = None
@@ -332,38 +335,67 @@ def run_unit(unit: "RelayUnit", held: dict[int, list], token: torch.Tensor):
             post()
 
         arrived_prev = _recv_segs(sch, l - 1)
-        for segid in order:
-            if segid in arrived_prev and (l - 1) in COMM.pending:
-                wait_boundary(l - 1)
-            if (
-                v6
-                and segid in arrived_prev
-                and (l - 1) in V6.rec
-                and not V6.rec[l - 1]["wrapped"]
-            ):
-                _v6_wrap_received(l - 1, held)
-            if segid not in held:
-                raise RuntimeError(f"relay: segment {segid} not held at layer {l}")
+        # Partition `order` into contiguous co-resident batches that strictly preserve
+        # wait_boundary(l - 1), _v6_wrap_received, _v6_wrap_departing, and post() timing.
+        if RUNTIME.pack_coresident and st.compute_packed_fn is not None and len(order) > 1:
+            batches: list[list[int]] = []
+            cur_tag = None
+            for segid in order:
+                tag = (segid in out_segs, segid in arrived_prev)
+                if cur_tag != tag:
+                    batches.append([segid])
+                    cur_tag = tag
+                else:
+                    batches[-1].append(segid)
+        else:
+            batches = [[segid] for segid in order]
+
+        for batch in batches:
+            if any(segid in arrived_prev for segid in batch):
+                if (l - 1) in COMM.pending:
+                    wait_boundary(l - 1)
+                if (
+                    v6
+                    and (l - 1) in V6.rec
+                    and not V6.rec[l - 1]["wrapped"]
+                ):
+                    _v6_wrap_received(l - 1, held)
+            for segid in batch:
+                if segid not in held:
+                    raise RuntimeError(f"relay: segment {segid} not held at layer {l}")
 
             ev0 = ev1 = None
             if st.timing and RUNTIME.use_cuda_events:
                 ev0 = torch.cuda.Event(enable_timing=True)
                 ev0.record()
             if RUNTIME.trace:
-                held[segid] = _mark_seg(held[segid], ("seg_bwd_end", f"{l}:{segid}"))
+                for segid in batch:
+                    held[segid] = _mark_seg(held[segid], ("seg_bwd_end", f"{l}:{segid}"))
 
-            held[segid] = st.compute_fn(l, segid, held[segid], st.ctxs[segid], block)
+            COMM.block_calls += 1
+            if len(batch) == 1:
+                s0 = batch[0]
+                held[s0] = st.compute_fn(l, s0, held[s0], st.ctxs[s0], block)
+            else:
+                outs_batch = st.compute_packed_fn(
+                    l, batch, [held[s] for s in batch], st.ctxs, block
+                )
+                for segid, out_flat in zip(batch, outs_batch):
+                    held[segid] = out_flat
 
             if RUNTIME.trace:
-                held[segid] = _mark_seg(held[segid], ("seg_bwd_start", f"{l}:{segid}"))
+                for segid in batch:
+                    held[segid] = _mark_seg(held[segid], ("seg_bwd_start", f"{l}:{segid}"))
             if st.timing and RUNTIME.use_cuda_events:
                 ev1 = torch.cuda.Event(enable_timing=True)
                 ev1.record()
-                st.trace.append((l, segid, ev0, ev1))
-            if v6 and segid in out_segs:
-                _v6_wrap_departing(l, held, segid, st.inc_prewrap if inc else None)
-                st.v6_waited.add((l, segid))
-            if st.policy == "sendfirst" and segid == post_seg and not posted:
+                st.trace.append((l, batch[0], ev0, ev1))
+            if v6:
+                for segid in batch:
+                    if segid in out_segs:
+                        _v6_wrap_departing(l, held, segid, st.inc_prewrap if inc else None)
+                        st.v6_waited.add((l, segid))
+            if st.policy == "sendfirst" and post_seg in batch and not posted:
                 post()
 
         if not posted:

@@ -304,3 +304,89 @@ def test_summarize_h3_results_markdown():
     assert "1.1494x (+14.94%)" in md
     assert "PASS" in md
 
+
+def test_intra_node_only_and_cross_node_selector_fallback():
+    from torchtitan.experiments.hot_switch_relay.planner import (
+        choose_plan,
+        make_plan,
+        plan_stats,
+        sel_config,
+    )
+
+    # 16 SP groups of 4 ranks each across 8 nodes (ranks_per_node=8 => 2 groups/node).
+    groups = [(g * 4, 4, list(range(g * 4, (g + 1) * 4))) for g in range(16)]
+    cfg = sel_config("win=5,s_per_gb=0.04,inter_mult=3.0,extra_call_s=0.004,min_theory=0.03,t=0.01")
+
+    # Case A: already-balanced (~2.8% imbalance, like route4-pair-wide) -> must fall back to static.
+    bal_cost: dict[int, float] = {}
+    bal_toks: dict[int, int] = {}
+    for g, (_r0, sp, sids) in enumerate(groups):
+        base = 25000.0 + (750.0 if g == 0 else (-50.0 if g >= 12 else 0.0))
+        for sid in sids:
+            bal_cost[sid] = base * sp / len(sids)
+            bal_toks[sid] = int(30000 * sp / len(sids))
+    win_bal, plan_bal, _scores_bal = choose_plan(
+        groups,
+        bal_cost,
+        bal_toks,
+        total=50,
+        block_size=0,
+        hidden=5376,
+        cfg=cfg,
+        ranks_per_node=8,
+    )
+    assert win_bal == 0, f"expected static fallback on balanced step, got win={win_bal}"
+    assert plan_bal == {}
+
+    # Case B: genuinely imbalanced (~25% imbalance) -> selector activates relaym at N=5.
+    imb_cost: dict[int, float] = {}
+    imb_toks: dict[int, int] = {}
+    for g, (_r0, sp, sids) in enumerate(groups):
+        if g < 4:
+            vals = [14000.0, 12000.0, 10000.0, 8000.0]
+        elif g >= 12:
+            vals = [6000.0, 5000.0, 5000.0, 4000.0]
+        else:
+            vals = [8000.0, 8000.0, 8000.0, 8000.0]
+        for sid, v in zip(sids, vals):
+            imb_cost[sid] = v * sp
+            imb_toks[sid] = int(v * sp)
+    win_imb, plan_imb, _scores_imb = choose_plan(
+        groups,
+        imb_cost,
+        imb_toks,
+        total=50,
+        block_size=0,
+        hidden=5376,
+        cfg=cfg,
+        ranks_per_node=8,
+    )
+    assert win_imb == 5, f"expected relaym N=5 on imbalanced step, got win={win_imb}"
+    assert len(plan_imb) > 0
+
+    # Case C: intra_node_only=True strictly forbids cross-node transfers (cross_node_frac == 0.0)
+    # while still balancing heavy/light groups on the same node (even groups heavy, odd light).
+    intra_cost: dict[int, float] = {}
+    for g, (_r0, sp, sids) in enumerate(groups):
+        vals = (
+            [14000.0, 12000.0, 10000.0, 8000.0]
+            if g % 2 == 0
+            else [5000.0, 5000.0, 5000.0, 5000.0]
+        )
+        for sid, v in zip(sids, vals):
+            intra_cost[sid] = v * sp
+    cuts_intra, owner_intra, _split_intra = make_plan(
+        groups,
+        intra_cost,
+        5,
+        50,
+        "relaym",
+        ranks_per_node=8,
+        intra_node_only=True,
+    )
+    st_intra = plan_stats(groups, intra_cost, owner_intra, ranks_per_node=8)
+    assert len(cuts_intra) > 0
+    assert st_intra["cross_node_frac"] == 0.0
+    assert st_intra["handoffs_total"] <= len(cuts_intra) * (50 // 5 + 1)
+
+

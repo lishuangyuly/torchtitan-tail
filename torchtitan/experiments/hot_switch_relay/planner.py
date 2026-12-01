@@ -70,7 +70,14 @@ def lb_identical(p_list: Sequence[float], machines: int, n_layers: int) -> float
     return max(avg, chain, count)
 
 
-def _place_tail(p: float, n_layers: int, x: int, cap: dict[int, float], near=None):
+def _place_tail(
+    p: float,
+    n_layers: int,
+    x: int,
+    cap: dict[int, float],
+    near=None,
+    intra_only: bool = False,
+):
     layers = list(range(n_layers - x, n_layers))
     left = dict(cap)
     segs, used, i = [], {}, 0
@@ -80,7 +87,11 @@ def _place_tail(p: float, n_layers: int, x: int, cap: dict[int, float], near=Non
             if near
             else (lambda r: (-left[r], r))
         )
-        rs = [r for r in sorted(left, key=key) if left[r] >= p - EPS]
+        rs = [
+            r
+            for r in sorted(left, key=key)
+            if left[r] >= p - EPS and (not intra_only or (near is not None and near(r)))
+        ]
         if not rs:
             return None
         r = rs[0]
@@ -92,10 +103,21 @@ def _place_tail(p: float, n_layers: int, x: int, cap: dict[int, float], near=Non
     return segs, used
 
 
-def _best_swap(blocks, cuts, cap, h: int, deficit: float, n_layers: int):
+def _best_swap(
+    blocks,
+    cuts,
+    cap,
+    h: int,
+    deficit: float,
+    n_layers: int,
+    near=None,
+    intra_only: bool = False,
+):
     best = None
     for r in sorted(cap):
         if cap[r] <= EPS:
+            continue
+        if intra_only and (near is None or not near(r)):
             continue
         for a, pa in blocks[h]:
             if a in cuts:
@@ -107,7 +129,7 @@ def _best_swap(blocks, cuts, cap, h: int, deficit: float, n_layers: int):
                 xs = int(math.ceil((deficit - EPS) / d))
                 if xs < 1 or xs > n_layers - 1 or xs * d > cap[r] + EPS:
                     continue
-                key = (xs * d - deficit, xs, a, b, r)
+                key = (not near(r) if near else False, xs * d - deficit, xs, a, b, r)
                 if best is None or key < best[0]:
                     best = (key, (r, (a, pa), (b, pb), xs))
     return best[1] if best else None
@@ -119,6 +141,7 @@ def plan_relay_class(
     target: float,
     same_node=None,
     allow_swap: bool = True,
+    intra_node_only: bool = False,
 ):
     """Plan tail hand-offs within one same-SP class to meet ``target`` makespan.
 
@@ -144,10 +167,19 @@ def plan_relay_class(
             bid, p = fit[0] if fit else cand[-1]
             x = min(n_layers - 1, int(math.ceil((deficit - EPS) / p)))
             near = (lambda r, h=h: same_node(h, r)) if same_node else None
-            placed = _place_tail(p, n_layers, x, cap, near)
+            placed = _place_tail(p, n_layers, x, cap, near, intra_only=intra_node_only)
             if placed is None:
                 sw = (
-                    _best_swap(blocks, cuts, cap, h, deficit, n_layers)
+                    _best_swap(
+                        blocks,
+                        cuts,
+                        cap,
+                        h,
+                        deficit,
+                        n_layers,
+                        near=near,
+                        intra_only=intra_node_only,
+                    )
                     if allow_swap
                     else None
                 )
@@ -184,6 +216,7 @@ def relay_search(
     topo: bool = False,
     allow_swap: bool = True,
     ranks_per_node: int = 8,
+    intra_node_only: bool = False,
 ) -> dict[int, tuple[int, list[tuple[int, int, int]]]]:
     """Scan unit target upward from the lower bound per SP-size class.
 
@@ -193,6 +226,7 @@ def relay_search(
         n_layers: planner window length in layers.
         topo: prefer receivers on the same node when capacity ties.
         allow_swap: allow two-sample tail swap fallback.
+        intra_node_only: only allow same-node receivers (zero cross-node IB traffic).
 
     Returns:
         ``cuts`` mapping ``sid -> (home_gi, [(l0, l1, dst_gi), ...])`` with
@@ -202,7 +236,7 @@ def relay_search(
     for gi, (_, sp, _) in enumerate(groups):
         classes.setdefault(sp, []).append(gi)
     all_cuts: dict[int, tuple[int, list[tuple[int, int, int]]]] = {}
-    same_node = _same_node_fn(groups, ranks_per_node) if topo else None
+    same_node = _same_node_fn(groups, ranks_per_node) if (topo or intra_node_only) else None
     for sp in sorted(classes):
         gids = classes[sp]
         blocks = {gi: [(sid, w[sid] / sp) for sid in groups[gi][2]] for gi in gids}
@@ -216,7 +250,14 @@ def relay_search(
             target = lb * (1.0 + step * k)
             if target >= t_static - EPS:
                 break
-            c = plan_relay_class(blocks, n_layers, target, same_node, allow_swap)
+            c = plan_relay_class(
+                blocks,
+                n_layers,
+                target,
+                same_node,
+                allow_swap,
+                intra_node_only=intra_node_only,
+            )
             if c is not None:
                 all_cuts.update(c)
                 break
@@ -277,6 +318,7 @@ def make_plan(
     topo: bool = False,
     allow_swap: bool = True,
     ranks_per_node: int = 8,
+    intra_node_only: bool = False,
 ):
     cuts = (
         relay_search(
@@ -286,6 +328,7 @@ def make_plan(
             topo=topo,
             allow_swap=allow_swap,
             ranks_per_node=ranks_per_node,
+            intra_node_only=intra_node_only,
         )
         if mode in ("relaym", "relay", "split", "notransfer")
         else {}
@@ -395,6 +438,9 @@ SEL_DEFAULTS = {
     "s_per_unit": 5.49e-5,
     "s0": 1.438,
     "s_per_gb": 0.121,
+    "inter_mult": 1.0,
+    "extra_call_s": 0.0,
+    "min_theory": 0.0,
     "mu": 0.02,
     "t": 0.007,
     "win": (2, 4),
@@ -462,10 +508,12 @@ def plan_score(
     hidden: int,
     cfg: dict,
     elem: int = 2,
+    ranks_per_node: int = 8,
 ) -> tuple[float, float, float]:
     """Return ``(score, theory_gain, exposed_gb)`` for one ``relaym`` plan."""
     owner = owner_table(cuts, groups, n_layers, total, "relaym")
     home = {sid: gi for gi, (_, _, sids) in enumerate(groups) for sid in sids}
+    same_node = _same_node_fn(groups, ranks_per_node)
     n_g = len(groups)
     crit_s = crit_p = 0.0
     post = [0.0] * n_g
@@ -481,25 +529,42 @@ def plan_score(
         post = [max(a, x) for a, x in zip(post, lw)]
     top = max(post) if post else 0.0
     tight = {g for g in range(n_g) if top - post[g] <= cfg["mu"] * top + EPS}
+    inter_mult = float(cfg.get("inter_mult", 1.0))
     gb = 0.0
+    handoff_layers: set[tuple[int, int]] = set()
     for sid, g0 in home.items():
         prev = g0
         for l in range(total + 1):
             cur = owner[l][sid] if l < total else g0
-            if cur != prev and cur in tight:
-                gb += (
-                    2.0
-                    * hist_entries(l, block_size)
-                    * tokens.get(sid, 0)
-                    / groups[g0][1]
-                    * hidden
-                    * elem
-                    / 1e9
-                )
+            if cur != prev:
+                if l > 0:
+                    handoff_layers.add((prev, l - 1))
+                if l < total:
+                    handoff_layers.add((cur, l))
+                if cur in tight:
+                    w_net = 1.0 if same_node(prev, cur) else inter_mult
+                    gb += (
+                        w_net
+                        * 2.0
+                        * hist_entries(l, block_size)
+                        * tokens.get(sid, 0)
+                        / groups[g0][1]
+                        * hidden
+                        * elem
+                        / 1e9
+                    )
             prev = cur
     theory = 1.0 - crit_p / crit_s if crit_s > 0 else 0.0
+    if theory < float(cfg.get("min_theory", 0.0)) and not cfg.get("force"):
+        return -1.0, theory, gb
     est = cfg["s0"] + cfg["s_per_unit"] * crit_s
-    return cfg["kappa"] * theory - cfg["s_per_gb"] * gb / est, theory, gb
+    # Per-group worst-case extra split-packing block calls (under co-resident repacking)
+    extra_per_g: dict[int, int] = {}
+    for g, _l in handoff_layers:
+        extra_per_g[g] = extra_per_g.get(g, 0) + 1
+    max_extra_calls = max(extra_per_g.values()) if extra_per_g else 0
+    call_pen = float(cfg.get("extra_call_s", 0.0)) * max_extra_calls
+    return cfg["kappa"] * theory - (cfg["s_per_gb"] * gb + call_pen) / est, theory, gb
 
 
 def choose_plan(
@@ -513,6 +578,7 @@ def choose_plan(
     topo: bool = False,
     allow_swap: bool = True,
     ranks_per_node: int = 8,
+    intra_node_only: bool = False,
 ):
     """Select the best window among ``cfg["win"]`` or return ``0`` (= static)."""
     scores: dict[int, tuple[float, float, float]] = {}
@@ -527,9 +593,19 @@ def choose_plan(
             topo=topo,
             allow_swap=allow_swap,
             ranks_per_node=ranks_per_node,
+            intra_node_only=intra_node_only,
         )
         scores[n] = plan_score(
-            groups, cost, tokens, plans[n], n, total, block_size, hidden, cfg
+            groups,
+            cost,
+            tokens,
+            plans[n],
+            n,
+            total,
+            block_size,
+            hidden,
+            cfg,
+            ranks_per_node=ranks_per_node,
         )
     if not scores:
         return 0, {}, scores
@@ -543,23 +619,47 @@ def plan_stats(
     groups: Sequence[tuple[int, int, Sequence[int]]],
     cost: dict[int, float],
     owner: Sequence[dict[int, int]],
+    ranks_per_node: int = 8,
 ) -> dict[str, float | int]:
     """Per-group load imbalance before and after relay (``delta = max / mean - 1``)."""
     L = len(owner)
     home = {sid: g for g, (_, _, sids) in enumerate(groups) for sid in sids}
+    same_node = _same_node_fn(groups, ranks_per_node)
     before = [L * sum(cost[s] for s in sids) / sp for _, sp, sids in groups]
     after = [0.0] * len(groups)
     off = 0
+    per_layer_deltas: list[float] = []
     for own in owner:
+        layer_load = [0.0] * len(groups)
         for sid, g in own.items():
-            after[g] += cost[sid] / groups[g][1]
+            c_g = cost[sid] / groups[g][1]
+            after[g] += c_g
+            layer_load[g] += c_g
             off += int(g != home[sid])
+        l_mean = sum(layer_load) / len(layer_load) if layer_load else 1.0
+        per_layer_deltas.append(max(layer_load) / l_mean - 1.0 if l_mean > 0 else 0.0)
+    handoffs = 0
+    cross_node = 0
+    for sid, g0 in home.items():
+        prev = g0
+        for l in range(L + 1):
+            cur = owner[l][sid] if l < L else g0
+            if cur != prev:
+                handoffs += 1
+                if not same_node(prev, cur):
+                    cross_node += 1
+            prev = cur
     mean = sum(before) / len(before) if before else 1.0
     return {
         "delta_before": max(before) / mean - 1.0 if mean > 0 else 0.0,
         "delta_after": max(after) / mean - 1.0 if mean > 0 else 0.0,
+        "per_layer_delta_after": (
+            sum(per_layer_deltas) / len(per_layer_deltas) if per_layer_deltas else 0.0
+        ),
         "moving": len(
             {sid for own in owner for sid, g in own.items() if g != home[sid]}
         ),
         "offhome_frac": off / max(1, L * len(home)),
+        "handoffs_total": handoffs,
+        "cross_node_frac": cross_node / max(1, handoffs) if handoffs > 0 else 0.0,
     }

@@ -78,8 +78,12 @@ class RelayConfig:
     # Prefer same-node receivers when capacity ties.
     topo: bool = False
     ranks_per_node: int = 8
+    # Restrict relay transfers to same-node peers only (zero cross-node IB traffic).
+    intra_node_only: bool = False
     # Disable the two-sample tail-swap fallback in the planner.
     no_swap: bool = False
+    # Repack co-resident segments on non-handoff layers into a single block() call.
+    pack_coresident: bool = True
     # Per-microbatch plan selection with communication-overhead term.
     sel: bool = False
     sel_cfg: str = ""
@@ -143,8 +147,12 @@ class RelayConfig:
             cfg.plan_n = int(v)
         if (v := _env("TOPO")) is not None:
             cfg.topo = v == "1"
+        if (v := _env("INTRA_NODE_ONLY")) is not None:
+            cfg.intra_node_only = v == "1"
         if (v := _env("NO_SWAP")) is not None:
             cfg.no_swap = v == "1"
+        if (v := _env("PACK_CORESIDENT")) is not None:
+            cfg.pack_coresident = v == "1"
         if (v := _env("SEL")) is not None:
             cfg.sel = v == "1"
         if (v := _env("SEL_CFG")) is not None:

@@ -128,7 +128,9 @@ class RelayRuntime:
     plan_n: int | None = None
     topo: bool = False
     ranks_per_node: int = 8
+    intra_node_only: bool = False
     no_swap: bool = False
+    pack_coresident: bool = True
     sel: bool = False
     sel_cfg: str = ""
     xfer: str = "native"  # native | bf16 | fp8
@@ -160,7 +162,9 @@ class RelayRuntime:
         self.plan_n = cfg.plan_n
         self.topo = cfg.topo
         self.ranks_per_node = cfg.ranks_per_node
+        self.intra_node_only = cfg.intra_node_only
         self.no_swap = cfg.no_swap
+        self.pack_coresident = cfg.pack_coresident
         self.sel = cfg.sel
         self.sel_cfg = cfg.sel_cfg
         self.xfer = cfg.xfer
@@ -222,6 +226,7 @@ class _RelayComm:
         self.nt_gen: dict[torch.device, torch.Generator] = {}
         self.fills: dict[int, list] = {}
         self.bytes_sent = 0
+        self.block_calls = 0
         self.stall_events: list = []
         self.xfer_dtype: str | None = None
         self.p2p_log: list | None = None

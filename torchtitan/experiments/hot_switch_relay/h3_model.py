@@ -772,6 +772,8 @@ def _h3_relay_forward(
         padded_lengths = list(sample_lengths)
 
     if rt.route is None or rt.mode == "static":
+        COMM.bytes_sent = 0
+        COMM.block_calls = self.arch.num_layers
         return self._relay_orig_forward(
             latents,
             positions,
@@ -802,6 +804,7 @@ def _h3_relay_forward(
         n_plan,
         total,
         rt.topo,
+        rt.intra_node_only,
         rt.no_swap,
         tuple(sorted(cfg_sel.items())) if cfg_sel is not None else None,
         tuple(map(tuple, (g[2] for g in groups))),
@@ -820,6 +823,7 @@ def _h3_relay_forward(
                 topo=rt.topo,
                 allow_swap=not rt.no_swap,
                 ranks_per_node=rt.ranks_per_node,
+                intra_node_only=rt.intra_node_only,
             )
             n_plan = win or n_plan
             owner, split = owner_table(cuts, groups, n_plan, total, rt.mode), ()
@@ -840,6 +844,7 @@ def _h3_relay_forward(
                 topo=rt.topo,
                 allow_swap=not rt.no_swap,
                 ranks_per_node=rt.ranks_per_node,
+                intra_node_only=rt.intra_node_only,
             )
         sched = (
             build_rank_schedule(groups, owner, rank, n_plan, rt.policy, split)
@@ -848,18 +853,23 @@ def _h3_relay_forward(
         )
         rt.plan_cache = {key: (cuts, owner, sched)}
         if rank == 0 and rt.log_plan:
-            st_plan = plan_stats(groups, cost, owner)
+            st_plan = plan_stats(groups, cost, owner, ranks_per_node=rt.ranks_per_node)
             print(
                 f"[relay-h3] key={rt.route['key']} mode={rt.mode} policy={rt.policy} "
-                f"bwd={rt.bwd} xfer={rt.xfer} N={n_plan} groups={len(groups)} "
-                f"moving={st_plan['moving']} offhome={st_plan['offhome_frac']:.4f} "
-                f"pred_delta={st_plan['delta_before']:.4f}->{st_plan['delta_after']:.4f}"
+                f"bwd={rt.bwd} xfer={rt.xfer} pack={int(rt.pack_coresident)} N={n_plan} "
+                f"groups={len(groups)} moving={st_plan['moving']} "
+                f"handoffs={st_plan['handoffs_total']} xnode={st_plan['cross_node_frac']*100:.1f}% "
+                f"offhome={st_plan['offhome_frac']:.4f} "
+                f"pred_delta={st_plan['delta_before']:.4f}->{st_plan['delta_after']:.4f} "
+                f"layer_delta={st_plan['per_layer_delta_after']:.4f}"
                 + choice,
                 flush=True,
             )
 
     cuts, owner, sched = rt.plan_cache[key]
     if sched is None:
+        COMM.bytes_sent = 0
+        COMM.block_calls = self.arch.num_layers
         return self._relay_orig_forward(
             latents,
             positions,
@@ -985,6 +995,67 @@ def _h3_relay_forward(
                 )
         return [h_out, t_seg, tag + 1]
 
+    merged_ctx_cache: dict[tuple[int, ...], tuple] = {}
+
+    def _get_merged_ctx(segids: list[int], ctx_map: dict[int, _H3SegCtx]):
+        mkey = tuple(segids)
+        cached = merged_ctx_cache.get(mkey)
+        if cached is not None:
+            return cached
+        c_list = [ctx_map[s] for s in segids]
+        pos_cat = torch.cat([c.positions for c in c_list], dim=0)
+        mod_cat = torch.cat([c.modality_ids for c in c_list], dim=0)
+        orig_cat = [L for c in c_list for L in c.sample_lengths]
+        pad_cat = [P for c in c_list for P in c.padded_lengths]
+        s_idx_cat = _sample_idx_per_token(pad_cat, sp_size, device)
+        perm_cat, inv_perm_cat = _build_ulysses_sample_permutations(pad_cat, sp_size, device)
+        rope_cat = (
+            torch.cat([c.rope_cos_sin[0] for c in c_list], dim=0),
+            torch.cat([c.rope_cos_sin[1] for c in c_list], dim=0),
+        )
+        tok_splits = [c.local_len for c in c_list]
+        val = (pos_cat, mod_cat, s_idx_cat, orig_cat, pad_cat, perm_cat, inv_perm_cat, rope_cat, tok_splits)
+        merged_ctx_cache[mkey] = val
+        return val
+
+    def compute_packed_fn(
+        l: int,
+        segids: list[int],
+        flats: list[list[torch.Tensor]],
+        ctx_map: dict[int, _H3SegCtx],
+        block,
+    ) -> list[list[torch.Tensor]]:
+        del l
+        (
+            pos_cat,
+            mod_cat,
+            s_idx_cat,
+            orig_cat,
+            pad_cat,
+            perm_cat,
+            inv_perm_cat,
+            rope_cat,
+            tok_splits,
+        ) = _get_merged_ctx(segids, ctx_map)
+        h_cat = torch.cat([f[0] for f in flats], dim=0)
+        t_cat = torch.cat([f[1] for f in flats], dim=0)
+        with no_block_caches():
+            h_out_cat = block(
+                h_cat,
+                t_cat,
+                pos_cat,
+                mod_cat,
+                s_idx_cat,
+                orig_cat,
+                pad_cat,
+                sp_size=sp_size,
+                perm=perm_cat,
+                inv_perm=inv_perm_cat,
+                rope_cos_sin=rope_cat,
+            )
+        h_outs = torch.split(h_out_cat, tok_splits, dim=0)
+        return [[h_outs[i], flats[i][1], flats[i][2] + 1] for i in range(len(segids))]
+
     def spec_fn(segid: int, layer_done: int):
         del layer_done
         ctx = ctxs[segid]
@@ -1002,6 +1073,7 @@ def _h3_relay_forward(
     _engine.STEP = StepState(
         sched=sched,
         compute_fn=compute_fn,
+        compute_packed_fn=compute_packed_fn,
         spec_fn=spec_fn,
         anchor_index_fn=anchor_index_fn,
         ctxs=ctxs,
@@ -1012,6 +1084,7 @@ def _h3_relay_forward(
         hist_fn=None,
     )
     COMM.bytes_sent = 0
+    COMM.block_calls = 0
     COMM.stall_events = []
     token = torch.zeros((), device=device, dtype=torch.float32, requires_grad=True)
     held = dict(init)
