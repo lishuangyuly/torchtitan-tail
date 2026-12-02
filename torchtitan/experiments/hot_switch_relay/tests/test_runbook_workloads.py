@@ -63,8 +63,6 @@ def test_parse_arm_spec_all_runbook_variants():
 
 
 def test_relay_shard_size_enforces_hsdp_domain_locality():
-    # 4 groups of sp=2 across 8 ranks; shard_size=4 splits into domains {0,1} and {2,3}.
-    # Domain 0 has a heavy group (gi=0) and a balanced group (gi=1); domain 1 has light groups (gi=2,3).
     groups = [
         (0, 2, [0, 1]),
         (2, 2, [2, 3]),
@@ -101,16 +99,25 @@ def test_real_ct_v6p6_workloads_integrity():
     assert len(stats["workloads"]) >= 11
 
     for name, meta in stats["workloads"].items():
+        gbs_map = meta.get("gbs_by_scale", {"raw": meta["gbs"], "96g": meta["gbs"]})
         for scale in ("raw", "96g"):
             fpath = WL_DIR / meta["files"][scale]
             assert fpath.is_file(), f"missing workload file {fpath}"
             rows = json.loads(fpath.read_text(encoding="utf-8"))
             assert len(rows) == meta["total_rows"], f"{name}/{scale} row count mismatch"
+            expected_gbs = gbs_map[scale]
             for r in rows:
-                assert len(r) == meta["gbs"], f"{name}/{scale} gbs mismatch"
+                assert len(r) == expected_gbs, f"{name}/{scale} gbs mismatch"
                 assert all(isinstance(x, int) and x > 0 and x % 16 == 0 for x in r)
             if scale == "96g" and "max_tokens_per_rank_dyncp" in meta["offline_eval"][scale]:
-                assert meta["offline_eval"][scale]["max_tokens_per_rank_dyncp"] <= 55000
+                assert meta["offline_eval"][scale]["max_tokens_per_rank_static_cp"] <= 40000
+                assert meta["offline_eval"][scale]["max_tokens_per_rank_dyncp"] <= 48000
+
+    # Verify main 32-step 96g hits 1 : 1.1-1.2 : 1.3-1.4 target after ~12% DynCP overhead
+    main_96g = stats["workloads"]["ct_v6p6_main_s120_151_g40"]["offline_eval"]["96g"]
+    assert main_96g["static_cp_sp"] == 4
+    assert 1.12 <= main_96g["est_real_12pct_dyncp_vs_sp4"] <= 1.20
+    assert 1.30 <= main_96g["est_real_12pct_relay_vs_sp4"] <= 1.40
 
 
 def test_run_runbook_launcher_config_and_env_safety():
@@ -118,6 +125,12 @@ def test_run_runbook_launcher_config_and_env_safety():
     launcher = (pkg_dir / "scripts" / "run_runbook_1201.sh").read_text(encoding="utf-8")
     assert "minimax_h3_64gpu_h100_96g.toml" in launcher
     assert (pkg_dir / "configs" / "minimax_h3_64gpu_h100_96g.toml").is_file()
-    assert 'export PYTORCH_CUDA_ALLOC_CONF=' not in launcher
-    assert 'AC_MODE="${AC_MODE:-selective}"' in launcher
-
+    assert "export PYTORCH_CUDA_ALLOC_CONF=" not in launcher
+    # 96g defaults: Static CP=SP4, ot=1.28, prefetch=0, stride=2
+    assert 'STATIC_CP_SP="${STATIC_CP_SP:-4}"' in launcher
+    assert 'OUTLIER_THRESHOLD="${OUTLIER_THRESHOLD:-1.28}"' in launcher
+    assert 'PREFETCH_DEPTH="${PREFETCH_DEPTH:-0}"' in launcher
+    # raw (B300) defaults preserved: Static CP=SP8, ot=1.2, prefetch=1, stride=1
+    assert 'STATIC_CP_SP="${STATIC_CP_SP:-8}"' in launcher
+    assert 'OUTLIER_THRESHOLD="${OUTLIER_THRESHOLD:-1.2}"' in launcher
+    assert 'PREFETCH_DEPTH="${PREFETCH_DEPTH:-1}"' in launcher

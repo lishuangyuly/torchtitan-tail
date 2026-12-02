@@ -19,6 +19,7 @@ import threading
 from collections.abc import Iterator, Sequence
 from typing import Any
 
+import torch
 import torch.distributed as dist
 from torch.distributed import ProcessGroup
 
@@ -165,6 +166,21 @@ class HotSwitchSPManager:
         self._self_check(global_rank)
         if register_global:
             set_global_sp_manager(self)
+
+    def warmup_groups(self, device: torch.device) -> None:
+        """Eagerly initialize every SP > 1 communicator before heavy VRAM allocation."""
+        for sp_size in self._all_possible_sp_sizes:
+            if sp_size <= 1:
+                continue
+            pg = self._sp_groups.get(sp_size)
+            if pg is None:
+                continue
+            send_buf = torch.zeros(sp_size, dtype=torch.bfloat16 if device.type == "cuda" else torch.float32, device=device)
+            recv_buf = torch.empty_like(send_buf)
+            dist.all_to_all_single(recv_buf, send_buf, group=pg)
+        if device.type == "cuda":
+            torch.cuda.synchronize(device)
+        dist.barrier()
 
     @classmethod
     def from_parallelism_context(

@@ -83,9 +83,13 @@
       "target_hardware": "B300 288GB / multi-node H200 (unmodified real ct_v6p6 lengths, aligned to 16)"
     },
     "96g": {
-      "scale_factor": 0.28,
+      "scale_factor": 0.155,
+      "gbs_64gpu": 64,
+      "static_cp_sp": 4,
+      "outlier_threshold": 1.28,
       "align_multiple": 16,
-      "target_hardware": "H100 80/96GB / PPU-ZW810 96GB (exact real ct_v6p6 relative distribution scaled 0.28x so maxTk/rank <= ~45k, OOM-safe)"
+      "vram_budget_gib": "93-94 GiB (AC_MODE=selective stride=2 on 64G, stride=3 on 32G, full on 16G & E7, prefetch_depth=0)",
+      "target_hardware": "H100 80/96GB / PPU-ZW810 96GB (4 samples/group at Static CP=SP4 -> zero divisibility artifact, real-hardware target 1.00 : 1.10-1.20 : 1.30-1.40)"
     }
   },
   "workloads": {
@@ -109,7 +113,7 @@
       ],
       "files": {
         "raw": "ct_v6p6_val05_s24_31_g40_raw.json",
-        "96g": "ct_v6p6_val05_s24_31_g40_96g.json"
+        "96g": "ct_v6p6_val05_s24_31_g64_96g.json"
       },
       "offline_eval": {
         "raw": {
@@ -129,17 +133,23 @@
         "96g": {
           "bench_steps": 8,
           "world_size": 64,
-          "static_cp_sp": 8,
-          "outlier_threshold": 1.2,
+          "static_cp_sp": 4,
+          "outlier_threshold": 1.28,
           "unit_layers": 5,
           "shard_size": 0,
-          "avg_tokens_per_rank": 24440,
-          "max_tokens_per_rank_static_cp": 39660,
-          "max_tokens_per_rank_dyncp": 41928,
-          "pred_dyncp_vs_static_cp": 1.1007,
-          "pred_relay_vs_static_cp": 1.3429,
-          "pred_relay_vs_dyncp": 1.22
+          "avg_tokens_per_rank": 22710,
+          "max_tokens_per_rank_static_cp": 32184,
+          "max_tokens_per_rank_dyncp": 40288,
+          "pred_dyncp_vs_static_cp": 1.0988,
+          "pred_relay_vs_static_cp": 1.3062,
+          "pred_relay_vs_dyncp": 1.1888,
+          "est_real_12pct_dyncp_vs_sp4": 0.9811,
+          "est_real_12pct_relay_vs_sp4": 1.1663
         }
+      },
+      "gbs_by_scale": {
+        "raw": 40,
+        "96g": 64
       }
     },
     "ct_v6p6_val07_s120_127_g40": {
@@ -162,7 +172,7 @@
       ],
       "files": {
         "raw": "ct_v6p6_val07_s120_127_g40_raw.json",
-        "96g": "ct_v6p6_val07_s120_127_g40_96g.json"
+        "96g": "ct_v6p6_val07_s120_127_g64_96g.json"
       },
       "offline_eval": {
         "raw": {
@@ -182,17 +192,23 @@
         "96g": {
           "bench_steps": 8,
           "world_size": 64,
-          "static_cp_sp": 8,
-          "outlier_threshold": 1.2,
+          "static_cp_sp": 4,
+          "outlier_threshold": 1.28,
           "unit_layers": 5,
           "shard_size": 0,
-          "avg_tokens_per_rank": 25806,
-          "max_tokens_per_rank_static_cp": 40872,
-          "max_tokens_per_rank_dyncp": 45640,
-          "pred_dyncp_vs_static_cp": 1.0129,
-          "pred_relay_vs_static_cp": 1.27,
-          "pred_relay_vs_dyncp": 1.2538
+          "avg_tokens_per_rank": 22428,
+          "max_tokens_per_rank_static_cp": 37356,
+          "max_tokens_per_rank_dyncp": 37152,
+          "pred_dyncp_vs_static_cp": 1.3916,
+          "pred_relay_vs_static_cp": 1.5028,
+          "pred_relay_vs_dyncp": 1.0799,
+          "est_real_12pct_dyncp_vs_sp4": 1.2425,
+          "est_real_12pct_relay_vs_sp4": 1.3418
         }
+      },
+      "gbs_by_scale": {
+        "raw": 40,
+        "96g": 64
       }
     },
     "ct_v6p6_main_s120_135_g40": {
@@ -225,7 +241,7 @@
       ],
       "files": {
         "raw": "ct_v6p6_main_s120_135_g40_raw.json",
-        "96g": "ct_v6p6_main_s120_135_g40_96g.json"
+        "96g": "ct_v6p6_main_s120_135_g64_96g.json"
       },
       "offline_eval": {
         "raw": {
@@ -245,17 +261,23 @@
         "96g": {
           "bench_steps": 16,
           "world_size": 64,
-          "static_cp_sp": 8,
-          "outlier_threshold": 1.2,
+          "static_cp_sp": 4,
+          "outlier_threshold": 1.28,
           "unit_layers": 5,
           "shard_size": 0,
-          "avg_tokens_per_rank": 25377,
-          "max_tokens_per_rank_static_cp": 40872,
-          "max_tokens_per_rank_dyncp": 45640,
-          "pred_dyncp_vs_static_cp": 1.0969,
-          "pred_relay_vs_static_cp": 1.3565,
-          "pred_relay_vs_dyncp": 1.2366
+          "avg_tokens_per_rank": 22672,
+          "max_tokens_per_rank_static_cp": 37356,
+          "max_tokens_per_rank_dyncp": 42288,
+          "pred_dyncp_vs_static_cp": 1.3076,
+          "pred_relay_vs_static_cp": 1.4694,
+          "pred_relay_vs_dyncp": 1.1238,
+          "est_real_12pct_dyncp_vs_sp4": 1.1675,
+          "est_real_12pct_relay_vs_sp4": 1.312
         }
+      },
+      "gbs_by_scale": {
+        "raw": 40,
+        "96g": 64
       }
     },
     "ct_v6p6_main_s136_151_g40": {
@@ -286,7 +308,7 @@
       ],
       "files": {
         "raw": "ct_v6p6_main_s136_151_g40_raw.json",
-        "96g": "ct_v6p6_main_s136_151_g40_96g.json"
+        "96g": "ct_v6p6_main_s136_151_g64_96g.json"
       },
       "offline_eval": {
         "raw": {
@@ -306,17 +328,23 @@
         "96g": {
           "bench_steps": 16,
           "world_size": 64,
-          "static_cp_sp": 8,
-          "outlier_threshold": 1.2,
+          "static_cp_sp": 4,
+          "outlier_threshold": 1.28,
           "unit_layers": 5,
           "shard_size": 0,
-          "avg_tokens_per_rank": 25083,
-          "max_tokens_per_rank_static_cp": 37596,
-          "max_tokens_per_rank_dyncp": 45072,
-          "pred_dyncp_vs_static_cp": 1.1074,
-          "pred_relay_vs_static_cp": 1.3339,
-          "pred_relay_vs_dyncp": 1.2045
+          "avg_tokens_per_rank": 22462,
+          "max_tokens_per_rank_static_cp": 35696,
+          "max_tokens_per_rank_dyncp": 44176,
+          "pred_dyncp_vs_static_cp": 1.3034,
+          "pred_relay_vs_static_cp": 1.5203,
+          "pred_relay_vs_dyncp": 1.1664,
+          "est_real_12pct_dyncp_vs_sp4": 1.1637,
+          "est_real_12pct_relay_vs_sp4": 1.3574
         }
+      },
+      "gbs_by_scale": {
+        "raw": 40,
+        "96g": 64
       }
     },
     "ct_v6p6_main_s120_151_g40": {
@@ -363,7 +391,7 @@
       ],
       "files": {
         "raw": "ct_v6p6_main_s120_151_g40_raw.json",
-        "96g": "ct_v6p6_main_s120_151_g40_96g.json"
+        "96g": "ct_v6p6_main_s120_151_g64_96g.json"
       },
       "offline_eval": {
         "raw": {
@@ -383,17 +411,23 @@
         "96g": {
           "bench_steps": 32,
           "world_size": 64,
-          "static_cp_sp": 8,
-          "outlier_threshold": 1.2,
+          "static_cp_sp": 4,
+          "outlier_threshold": 1.28,
           "unit_layers": 5,
           "shard_size": 0,
-          "avg_tokens_per_rank": 25230,
-          "max_tokens_per_rank_static_cp": 40872,
-          "max_tokens_per_rank_dyncp": 45640,
-          "pred_dyncp_vs_static_cp": 1.1019,
-          "pred_relay_vs_static_cp": 1.3455,
-          "pred_relay_vs_dyncp": 1.221
+          "avg_tokens_per_rank": 22567,
+          "max_tokens_per_rank_static_cp": 37356,
+          "max_tokens_per_rank_dyncp": 44176,
+          "pred_dyncp_vs_static_cp": 1.3055,
+          "pred_relay_vs_static_cp": 1.4947,
+          "pred_relay_vs_dyncp": 1.1449,
+          "est_real_12pct_dyncp_vs_sp4": 1.1656,
+          "est_real_12pct_relay_vs_sp4": 1.3346
         }
+      },
+      "gbs_by_scale": {
+        "raw": 40,
+        "96g": 64
       }
     },
     "ct_v6p6_e5_win_g40": {
@@ -414,7 +448,7 @@
       ],
       "files": {
         "raw": "ct_v6p6_e5_win_g40_raw.json",
-        "96g": "ct_v6p6_e5_win_g40_96g.json"
+        "96g": "ct_v6p6_e5_win_g64_96g.json"
       },
       "offline_eval": {
         "raw": {
@@ -434,17 +468,23 @@
         "96g": {
           "bench_steps": 6,
           "world_size": 64,
-          "static_cp_sp": 8,
-          "outlier_threshold": 1.2,
+          "static_cp_sp": 4,
+          "outlier_threshold": 1.28,
           "unit_layers": 4,
           "shard_size": 0,
-          "avg_tokens_per_rank": 25932,
-          "max_tokens_per_rank_static_cp": 35260,
-          "max_tokens_per_rank_dyncp": 46048,
-          "pred_dyncp_vs_static_cp": 0.9844,
-          "pred_relay_vs_static_cp": 1.2924,
-          "pred_relay_vs_dyncp": 1.3129
+          "avg_tokens_per_rank": 22518,
+          "max_tokens_per_rank_static_cp": 35952,
+          "max_tokens_per_rank_dyncp": 39280,
+          "pred_dyncp_vs_static_cp": 1.2671,
+          "pred_relay_vs_static_cp": 1.4559,
+          "pred_relay_vs_dyncp": 1.149,
+          "est_real_12pct_dyncp_vs_sp4": 1.1313,
+          "est_real_12pct_relay_vs_sp4": 1.2999
         }
+      },
+      "gbs_by_scale": {
+        "raw": 40,
+        "96g": 64
       }
     },
     "ct_v6p6_e5_swap_g40": {
@@ -465,7 +505,7 @@
       ],
       "files": {
         "raw": "ct_v6p6_e5_swap_g40_raw.json",
-        "96g": "ct_v6p6_e5_swap_g40_96g.json"
+        "96g": "ct_v6p6_e5_swap_g64_96g.json"
       },
       "offline_eval": {
         "raw": {
@@ -485,17 +525,23 @@
         "96g": {
           "bench_steps": 6,
           "world_size": 64,
-          "static_cp_sp": 8,
-          "outlier_threshold": 1.2,
+          "static_cp_sp": 4,
+          "outlier_threshold": 1.28,
           "unit_layers": 2,
           "shard_size": 0,
-          "avg_tokens_per_rank": 25031,
-          "max_tokens_per_rank_static_cp": 36408,
-          "max_tokens_per_rank_dyncp": 44768,
-          "pred_dyncp_vs_static_cp": 1.1332,
-          "pred_relay_vs_static_cp": 1.3087,
-          "pred_relay_vs_dyncp": 1.1549
+          "avg_tokens_per_rank": 23151,
+          "max_tokens_per_rank_static_cp": 36880,
+          "max_tokens_per_rank_dyncp": 46944,
+          "pred_dyncp_vs_static_cp": 1.1146,
+          "pred_relay_vs_static_cp": 1.267,
+          "pred_relay_vs_dyncp": 1.1367,
+          "est_real_12pct_dyncp_vs_sp4": 0.9952,
+          "est_real_12pct_relay_vs_sp4": 1.1312
         }
+      },
+      "gbs_by_scale": {
+        "raw": 40,
+        "96g": 64
       }
     },
     "ct_v6p6_e6_w16_s120_131_g10": {
@@ -522,7 +568,7 @@
       ],
       "files": {
         "raw": "ct_v6p6_e6_w16_s120_131_g10_raw.json",
-        "96g": "ct_v6p6_e6_w16_s120_131_g10_96g.json"
+        "96g": "ct_v6p6_e6_w16_s120_131_g16_96g.json"
       },
       "offline_eval": {
         "raw": {
@@ -542,17 +588,23 @@
         "96g": {
           "bench_steps": 12,
           "world_size": 16,
-          "static_cp_sp": 8,
-          "outlier_threshold": 1.2,
+          "static_cp_sp": 4,
+          "outlier_threshold": 1.28,
           "unit_layers": 5,
           "shard_size": 0,
-          "avg_tokens_per_rank": 24805,
-          "max_tokens_per_rank_static_cp": 36796,
-          "max_tokens_per_rank_dyncp": 45096,
-          "pred_dyncp_vs_static_cp": 0.9395,
-          "pred_relay_vs_static_cp": 1.0653,
-          "pred_relay_vs_dyncp": 1.134
+          "avg_tokens_per_rank": 22109,
+          "max_tokens_per_rank_static_cp": 36728,
+          "max_tokens_per_rank_dyncp": 46000,
+          "pred_dyncp_vs_static_cp": 1.0681,
+          "pred_relay_vs_static_cp": 1.1681,
+          "pred_relay_vs_dyncp": 1.0936,
+          "est_real_12pct_dyncp_vs_sp4": 0.9537,
+          "est_real_12pct_relay_vs_sp4": 1.0429
         }
+      },
+      "gbs_by_scale": {
+        "raw": 10,
+        "96g": 16
       }
     },
     "ct_v6p6_e6_w32_s120_131_g20": {
@@ -579,7 +631,7 @@
       ],
       "files": {
         "raw": "ct_v6p6_e6_w32_s120_131_g20_raw.json",
-        "96g": "ct_v6p6_e6_w32_s120_131_g20_96g.json"
+        "96g": "ct_v6p6_e6_w32_s120_131_g32_96g.json"
       },
       "offline_eval": {
         "raw": {
@@ -599,17 +651,23 @@
         "96g": {
           "bench_steps": 12,
           "world_size": 32,
-          "static_cp_sp": 8,
-          "outlier_threshold": 1.2,
+          "static_cp_sp": 4,
+          "outlier_threshold": 1.28,
           "unit_layers": 5,
           "shard_size": 0,
-          "avg_tokens_per_rank": 26170,
-          "max_tokens_per_rank_static_cp": 36796,
-          "max_tokens_per_rank_dyncp": 51328,
-          "pred_dyncp_vs_static_cp": 1.0071,
-          "pred_relay_vs_static_cp": 1.2675,
-          "pred_relay_vs_dyncp": 1.2585
+          "avg_tokens_per_rank": 22982,
+          "max_tokens_per_rank_static_cp": 35132,
+          "max_tokens_per_rank_dyncp": 43216,
+          "pred_dyncp_vs_static_cp": 1.1531,
+          "pred_relay_vs_static_cp": 1.22,
+          "pred_relay_vs_dyncp": 1.058,
+          "est_real_12pct_dyncp_vs_sp4": 1.0296,
+          "est_real_12pct_relay_vs_sp4": 1.0893
         }
+      },
+      "gbs_by_scale": {
+        "raw": 20,
+        "96g": 32
       }
     },
     "ct_v6p6_e6_w64_s120_131_g40": {
@@ -637,7 +695,7 @@
       ],
       "files": {
         "raw": "ct_v6p6_e6_w64_s120_131_g40_raw.json",
-        "96g": "ct_v6p6_e6_w64_s120_131_g40_96g.json"
+        "96g": "ct_v6p6_e6_w64_s120_131_g64_96g.json"
       },
       "offline_eval": {
         "raw": {
@@ -671,31 +729,37 @@
         "96g": {
           "bench_steps": 12,
           "world_size": 64,
-          "static_cp_sp": 8,
-          "outlier_threshold": 1.2,
+          "static_cp_sp": 4,
+          "outlier_threshold": 1.28,
           "unit_layers": 5,
           "shard_size": 32,
-          "avg_tokens_per_rank": 25676,
-          "max_tokens_per_rank_static_cp": 40872,
-          "max_tokens_per_rank_dyncp": 45640,
-          "pred_dyncp_vs_static_cp": 1.0659,
-          "pred_relay_vs_static_cp": 1.3361,
-          "pred_relay_vs_dyncp": 1.2535
+          "avg_tokens_per_rank": 22670,
+          "max_tokens_per_rank_static_cp": 37356,
+          "max_tokens_per_rank_dyncp": 42288,
+          "pred_dyncp_vs_static_cp": 1.2962,
+          "pred_relay_vs_static_cp": 1.4794,
+          "pred_relay_vs_dyncp": 1.1413,
+          "est_real_12pct_dyncp_vs_sp4": 1.1573,
+          "est_real_12pct_relay_vs_sp4": 1.3209
         },
         "96g_global_fsdp": {
           "bench_steps": 12,
           "world_size": 64,
-          "static_cp_sp": 8,
-          "outlier_threshold": 1.2,
+          "static_cp_sp": 4,
+          "outlier_threshold": 1.28,
           "unit_layers": 5,
           "shard_size": 0,
-          "avg_tokens_per_rank": 25676,
-          "max_tokens_per_rank_static_cp": 40872,
-          "max_tokens_per_rank_dyncp": 45640,
-          "pred_dyncp_vs_static_cp": 1.0659,
-          "pred_relay_vs_static_cp": 1.3361,
-          "pred_relay_vs_dyncp": 1.2535
+          "avg_tokens_per_rank": 22670,
+          "max_tokens_per_rank_static_cp": 37356,
+          "max_tokens_per_rank_dyncp": 42288,
+          "pred_dyncp_vs_static_cp": 1.2962,
+          "pred_relay_vs_static_cp": 1.4794,
+          "pred_relay_vs_dyncp": 1.1413
         }
+      },
+      "gbs_by_scale": {
+        "raw": 40,
+        "96g": 64
       }
     },
     "ct_v6p6_e7_long500_g32": {
@@ -709,7 +773,7 @@
       "bench_step_ids": "0..499",
       "files": {
         "raw": "ct_v6p6_e7_long500_g32_raw.json",
-        "96g": "ct_v6p6_e7_long500_g32_96g.json"
+        "96g": "ct_v6p6_e7_long500_g64_96g.json"
       },
       "offline_eval": {
         "raw": {
@@ -722,26 +786,51 @@
         },
         "96g": {
           "steps": 500,
-          "gbs": 32,
-          "avg_tokens_per_rank": 20403,
-          "sample_len_min": 6544,
-          "sample_len_p50": 39608,
-          "sample_len_max": 143712
+          "gbs": 64,
+          "avg_tokens_per_rank": 22579,
+          "sample_len_min": 3424,
+          "sample_len_p50": 21904,
+          "sample_len_max": 79552
         }
+      },
+      "gbs_by_scale": {
+        "raw": 32,
+        "96g": 64
       }
     }
   },
   "recommended_hot_switch_cfg": {
-    "all_possible_sp_sizes": [
-      1,
-      2,
-      4,
-      8
-    ],
-    "static_cp_sp": 8,
-    "outlier_threshold": 1.2,
-    "solver_variant": "shipping",
-    "unit_layers": 5,
-    "reason": "outlier_threshold=1.2 prevents single-rank SP=1 outlier assignment, cutting peak tokens/rank nearly 2x (45.6k on 96g, 163.5k on raw) while delivering clean 3-tier speedups."
+    "raw": {
+      "gbs_64gpu": 40,
+      "all_possible_sp_sizes": [
+        1,
+        2,
+        4,
+        8
+      ],
+      "static_cp_sp": 8,
+      "outlier_threshold": 1.2,
+      "solver_variant": "shipping",
+      "unit_layers": 5,
+      "ac_mode": "selective",
+      "ac_selective_stride": 1,
+      "prefetch_depth": 1
+    },
+    "96g": {
+      "gbs_64gpu": 64,
+      "all_possible_sp_sizes": [
+        1,
+        2,
+        4,
+        8
+      ],
+      "static_cp_sp": 4,
+      "outlier_threshold": 1.28,
+      "solver_variant": "shipping",
+      "unit_layers": 5,
+      "ac_mode": "selective",
+      "ac_selective_stride": 2,
+      "prefetch_depth": 0
+    }
   }
 }

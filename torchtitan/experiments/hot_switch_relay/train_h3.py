@@ -31,6 +31,7 @@ Example (GPU/NCCL 8-card MiniMax H3):
 from __future__ import annotations
 
 import argparse
+import gc
 import json
 import math
 import os
@@ -451,6 +452,7 @@ def main(argv: list[str] | None = None) -> None:
             dp_world_size=world,
             backend=backend,
         )
+        sp_mgr.warmup_groups(device)
 
         hs_cfg = HotSwitchConfig(
             all_possible_sp_sizes=sp_sizes,
@@ -813,7 +815,10 @@ def main(argv: list[str] | None = None) -> None:
                 RUNTIME.no_swap = arm["no_swap"]
                 RUNTIME.policy = arm["policy"]
                 RUNTIME.plan_cache.clear()
+                _zero_grads()
                 if device.type == "cuda":
+                    gc.collect()
+                    torch.cuda.empty_cache()
                     torch.cuda.reset_peak_memory_stats(device)
                 step_ms_list, tflops_list, hw_tflops_list, bytes_list = [], [], [], []
                 calls_list, gpu_imbal_list = [], []
