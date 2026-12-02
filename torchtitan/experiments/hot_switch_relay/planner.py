@@ -217,6 +217,7 @@ def relay_search(
     allow_swap: bool = True,
     ranks_per_node: int = 8,
     intra_node_only: bool = False,
+    shard_size: int = 0,
 ) -> dict[int, tuple[int, list[tuple[int, int, int]]]]:
     """Scan unit target upward from the lower bound per SP-size class.
 
@@ -227,18 +228,21 @@ def relay_search(
         topo: prefer receivers on the same node when capacity ties.
         allow_swap: allow two-sample tail swap fallback.
         intra_node_only: only allow same-node receivers (zero cross-node IB traffic).
+        shard_size: if > 0, restrict transfers to groups within the same
+            ``r0 // shard_size`` HSDP shard domain.
 
     Returns:
         ``cuts`` mapping ``sid -> (home_gi, [(l0, l1, dst_gi), ...])`` with
         layer indices relative to the unit ``[0, n_layers)``.
     """
-    classes: dict[int, list[int]] = {}
-    for gi, (_, sp, _) in enumerate(groups):
-        classes.setdefault(sp, []).append(gi)
+    classes: dict[tuple[int, int], list[int]] = {}
+    for gi, (r0, sp, _) in enumerate(groups):
+        dom = (r0 // shard_size) if (shard_size and shard_size > 0) else 0
+        classes.setdefault((sp, dom), []).append(gi)
     all_cuts: dict[int, tuple[int, list[tuple[int, int, int]]]] = {}
     same_node = _same_node_fn(groups, ranks_per_node) if (topo or intra_node_only) else None
-    for sp in sorted(classes):
-        gids = classes[sp]
+    for cls_key in sorted(classes):
+        gids = classes[cls_key]
         blocks = {gi: [(sid, w[sid] / sp) for sid in groups[gi][2]] for gi in gids}
         loads = {gi: n_layers * sum(p for _, p in bl) for gi, bl in blocks.items()}
         t_static = max(loads.values()) if loads else 0.0
@@ -319,6 +323,7 @@ def make_plan(
     allow_swap: bool = True,
     ranks_per_node: int = 8,
     intra_node_only: bool = False,
+    shard_size: int = 0,
 ):
     cuts = (
         relay_search(
@@ -329,6 +334,7 @@ def make_plan(
             allow_swap=allow_swap,
             ranks_per_node=ranks_per_node,
             intra_node_only=intra_node_only,
+            shard_size=shard_size,
         )
         if mode in ("relaym", "relay", "split", "notransfer")
         else {}
@@ -579,6 +585,7 @@ def choose_plan(
     allow_swap: bool = True,
     ranks_per_node: int = 8,
     intra_node_only: bool = False,
+    shard_size: int = 0,
 ):
     """Select the best window among ``cfg["win"]`` or return ``0`` (= static)."""
     scores: dict[int, tuple[float, float, float]] = {}
@@ -594,6 +601,7 @@ def choose_plan(
             allow_swap=allow_swap,
             ranks_per_node=ranks_per_node,
             intra_node_only=intra_node_only,
+            shard_size=shard_size,
         )
         scores[n] = plan_score(
             groups,

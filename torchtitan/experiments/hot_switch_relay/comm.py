@@ -129,6 +129,7 @@ class RelayRuntime:
     topo: bool = False
     ranks_per_node: int = 8
     intra_node_only: bool = False
+    shard_size: int = 0
     no_swap: bool = False
     pack_coresident: bool = True
     sel: bool = False
@@ -164,6 +165,7 @@ class RelayRuntime:
         self.topo = cfg.topo
         self.ranks_per_node = cfg.ranks_per_node
         self.intra_node_only = cfg.intra_node_only
+        self.shard_size = cfg.shard_size
         self.no_swap = cfg.no_swap
         self.pack_coresident = cfg.pack_coresident
         self.sel = cfg.sel

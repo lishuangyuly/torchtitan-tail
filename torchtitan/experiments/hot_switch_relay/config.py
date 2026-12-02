@@ -80,6 +80,9 @@ class RelayConfig:
     ranks_per_node: int = 8
     # Restrict relay transfers to same-node peers only (zero cross-node IB traffic).
     intra_node_only: bool = False
+    # Restrict relay transfers to groups inside the same FSDP shard replica domain
+    # (e.g. 32 for 64G HSDP dp_replicate=2 x dp_shard=32; 0 = global).
+    shard_size: int = 0
     # Disable the two-sample tail-swap fallback in the planner.
     no_swap: bool = False
     # Repack co-resident segments on non-handoff layers into a single block() call.

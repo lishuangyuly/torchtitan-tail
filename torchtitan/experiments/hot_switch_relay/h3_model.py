@@ -812,6 +812,7 @@ def _h3_relay_forward(
         total,
         rt.topo,
         rt.intra_node_only,
+        rt.shard_size,
         rt.no_swap,
         tuple(sorted(cfg_sel.items())) if cfg_sel is not None else None,
         tuple(map(tuple, (g[2] for g in groups))),
@@ -831,6 +832,7 @@ def _h3_relay_forward(
                 allow_swap=not rt.no_swap,
                 ranks_per_node=rt.ranks_per_node,
                 intra_node_only=rt.intra_node_only,
+                shard_size=rt.shard_size,
             )
             n_plan = win or n_plan
             owner, split = owner_table(cuts, groups, n_plan, total, rt.mode), ()
@@ -857,6 +859,7 @@ def _h3_relay_forward(
                 allow_swap=not rt.no_swap,
                 ranks_per_node=rt.ranks_per_node,
                 intra_node_only=rt.intra_node_only,
+                shard_size=rt.shard_size,
             )
         sched = (
             build_rank_schedule(groups, owner, rank, n_plan, rt.policy, split)

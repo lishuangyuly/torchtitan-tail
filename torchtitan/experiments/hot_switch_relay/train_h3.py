@@ -127,6 +127,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--dtype", choices=("float32", "bfloat16"), default=None)
     p.add_argument("--num-layers", type=int, default=None)
     p.add_argument("--unit-layers", type=int, default=None)
+    p.add_argument("--plan-n", type=int, default=None, help="Override planner window N (defaults to unit_layers)")
     p.add_argument("--sp-sizes", type=str, default=None, help="Comma-separated SP sizes, e.g. 1,2,4,8")
     p.add_argument(
         "--static-cp-sp",
@@ -135,12 +136,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Fixed SP size for standard round-robin Static CP baseline arm (`static_cp` in --compare-modes)",
     )
     p.add_argument("--outlier-threshold", type=float, default=None, help="Override Hot-Switch outlier_threshold")
+    p.add_argument("--solver-variant", choices=("pre", "shipping"), default=None, help="Hot-Switch packing solver variant")
     p.add_argument("--mode", choices=("static", "split", "relaym", "relay", "notransfer"), default=None)
     p.add_argument(
         "--compare-modes",
         type=str,
         default=None,
-        help="Comma-separated relay modes to benchmark on identical steps (disables optimizer step between arms)",
+        help=(
+            "Comma-separated arm specs to benchmark on identical steps (disables optimizer step between arms). "
+            "Supports @-modifiers, e.g. static_cp,static,relaym@sel,relaym@w2ns,relay@w4@localfirst,notransfer@w4"
+        ),
     )
     p.add_argument("--policy", choices=("sendfirst", "localfirst"), default=None)
     p.add_argument("--bwd", choices=("v5", "v6"), default=None)
@@ -148,11 +153,24 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--topo", action="store_true", default=None)
     p.add_argument("--no-topo", dest="topo", action="store_false")
     p.add_argument("--intra-node-only", action="store_true", default=None)
+    p.add_argument(
+        "--relay-shard-size",
+        type=int,
+        default=None,
+        help="Restrict relay transfers within each FSDP shard replica domain (e.g. 32 for 64G HSDP 2x32; 0 = global)",
+    )
+    p.add_argument("--no-swap", action="store_true", default=None, help="Disable planner two-sample tail-swap fallback")
     p.add_argument("--pack-coresident", action="store_true", default=None)
     p.add_argument("--no-pack-coresident", dest="pack_coresident", action="store_false")
     p.add_argument("--sel", action="store_true", default=None)
     p.add_argument("--no-sel", dest="sel", action="store_false")
     p.add_argument("--sel-cfg", type=str, default=None)
+    p.add_argument(
+        "--relay-start-step",
+        type=int,
+        default=None,
+        help="In continuous AdamW mode, stay static for step < relay_start_step then enable relay_mode",
+    )
     p.add_argument("--fsdp", action="store_true", default=None)
     p.add_argument("--no-fsdp", dest="fsdp", action="store_false")
     p.add_argument("--ac", action="store_true", default=None)
@@ -209,6 +227,72 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def _sync(device: torch.device) -> None:
     if device.type == "cuda":
         torch.cuda.synchronize(device)
+
+
+def _parse_arm_spec(
+    spec: str,
+    *,
+    base_sel: bool,
+    base_plan_n: int | None,
+    base_no_swap: bool,
+    base_policy: str,
+) -> dict[str, Any]:
+    """Parse a compare-mode arm specification with optional ``@`` modifiers.
+
+    Examples:
+        - ``static_cp``              -> standard round-robin Static CP baseline
+        - ``static``                 -> DynCP v1 (no relay)
+        - ``relaym``                 -> inherits CLI/TOML sel/plan_n/no_swap/policy
+        - ``relaym@sel``             -> forces selector enabled
+        - ``relaym@all``             -> forces always-relay (sel=False)
+        - ``relaym@w4``              -> fixed window N=4, sel=False
+        - ``relaym@w2ns``            -> fixed window N=2, allow_swap=False, sel=False
+        - ``relay@w4@localfirst``    -> non-mirrored relay, N=4, localfirst order
+        - ``relaym@w4@sendfirst``    -> mirrored relay, N=4, sendfirst order
+        - ``notransfer@w4``          -> zero-comm upper bound at N=4
+    """
+    parts = [p.strip() for p in spec.split("@") if p.strip()]
+    if not parts:
+        raise ValueError(f"Empty compare-modes arm spec: {spec!r}")
+    base = parts[0]
+    valid_bases = ("static_cp", "static", "split", "relay", "relaym", "notransfer")
+    if base not in valid_bases:
+        raise ValueError(f"Unknown arm base mode {base!r} in {spec!r} (expected one of {valid_bases})")
+    is_scp = base == "static_cp"
+    mode = "static" if is_scp else base
+    sel = False if is_scp or base in ("static", "notransfer") else base_sel
+    plan_n = base_plan_n
+    no_swap = base_no_swap
+    policy = base_policy
+    for tag in parts[1:]:
+        if tag == "sel":
+            sel = True
+        elif tag == "all":
+            sel = False
+        elif tag == "ns":
+            no_swap = True
+        elif tag in ("sendfirst", "localfirst"):
+            policy = tag
+        elif tag.startswith("w") and len(tag) >= 2:
+            body = tag[1:]
+            if body.endswith("ns"):
+                no_swap = True
+                body = body[:-2]
+            if not body.isdigit() or int(body) < 1:
+                raise ValueError(f"Invalid window modifier {tag!r} in arm spec {spec!r}")
+            plan_n = int(body)
+            sel = False
+        else:
+            raise ValueError(f"Unknown modifier {tag!r} in arm spec {spec!r}")
+    return {
+        "label": spec,
+        "is_static_cp": is_scp,
+        "mode": mode,
+        "sel": sel,
+        "plan_n": plan_n,
+        "no_swap": no_swap,
+        "policy": policy,
+    }
 
 
 def _build_h3_route(
@@ -376,7 +460,11 @@ def main(argv: list[str] | None = None) -> None:
                 else hs_c.get("outlier_threshold", 1.3)
             ),
             pack_shorts_into_long_buckets=bool(hs_c.get("pack_shorts_into_long_buckets", True)),
-            solver_variant=str(hs_c.get("solver_variant", "shipping")),
+            solver_variant=str(
+                args.solver_variant
+                if args.solver_variant is not None
+                else hs_c.get("solver_variant", "shipping")
+            ),
             cost_model_type=str(hs_c.get("cost_model_type", "h3_flops")),
             skew_gain=float(args.skew_gain if args.skew_gain is not None else hs_c.get("skew_gain", 0.0)),
         )
@@ -418,11 +506,20 @@ def main(argv: list[str] | None = None) -> None:
         ranks_per_node = int(par_c.get("ranks_per_node", min(world, 8)))
 
         unit_layers = int(args.unit_layers if args.unit_layers is not None else rel_c.get("n_layers", 2))
+        plan_n = args.plan_n if args.plan_n is not None else rel_c.get("plan_n", None)
+        if plan_n is not None:
+            plan_n = int(plan_n)
+        relay_shard_size = int(
+            args.relay_shard_size
+            if args.relay_shard_size is not None
+            else rel_c.get("shard_size", 0)
+        )
         relay_mode = args.mode or str(rel_c.get("mode", "relaym"))
         relay_cfg = RelayConfig(
             enabled=bool(rel_c.get("enabled", True)),
             mode=relay_mode,
             n_layers=unit_layers,
+            plan_n=plan_n,
             policy=args.policy or str(rel_c.get("policy", "sendfirst")),
             bwd=args.bwd or str(rel_c.get("bwd", "v6")),
             xfer=args.xfer or str(rel_c.get("xfer", "native")),
@@ -433,7 +530,8 @@ def main(argv: list[str] | None = None) -> None:
                 if args.intra_node_only is not None
                 else rel_c.get("intra_node_only", False)
             ),
-            no_swap=bool(rel_c.get("no_swap", False)),
+            shard_size=relay_shard_size,
+            no_swap=bool(args.no_swap if args.no_swap is not None else rel_c.get("no_swap", False)),
             pack_coresident=bool(
                 args.pack_coresident
                 if args.pack_coresident is not None
@@ -695,10 +793,25 @@ def main(argv: list[str] | None = None) -> None:
             modes = compare_mode_list
             arm_results: dict[str, Any] = {}
             base_sel = RUNTIME.sel
-            for mode in modes:
-                is_scp = mode == "static_cp"
-                RUNTIME.mode = "static" if is_scp else mode
-                RUNTIME.sel = False if is_scp else base_sel
+            base_plan_n = RUNTIME.plan_n
+            base_no_swap = RUNTIME.no_swap
+            base_policy = RUNTIME.policy
+            for arm_str in modes:
+                arm = _parse_arm_spec(
+                    arm_str,
+                    base_sel=base_sel,
+                    base_plan_n=base_plan_n,
+                    base_no_swap=base_no_swap,
+                    base_policy=base_policy,
+                )
+                is_scp = arm["is_static_cp"]
+                arm_mode = arm["mode"]
+                arm_sel = arm["sel"]
+                RUNTIME.mode = arm_mode
+                RUNTIME.sel = arm_sel
+                RUNTIME.plan_n = arm["plan_n"]
+                RUNTIME.no_swap = arm["no_swap"]
+                RUNTIME.policy = arm["policy"]
                 RUNTIME.plan_cache.clear()
                 if device.type == "cuda":
                     torch.cuda.reset_peak_memory_stats(device)
@@ -710,11 +823,11 @@ def main(argv: list[str] | None = None) -> None:
                     # During warmup of any relay arm, force sel=False so NCCL P2P channels,
                     # relay send/recv buffers, and packed block shapes are always warmed up
                     # before timed steps begin (avoiding first-selected-step cold-start spikes).
-                    if mode not in ("static_cp", "static", "notransfer") and base_sel:
+                    if not is_scp and arm_mode not in ("static", "notransfer") and arm_sel:
                         if s < warmup_steps:
                             RUNTIME.sel = False
                         elif s == warmup_steps:
-                            RUNTIME.sel = base_sel
+                            RUNTIME.sel = arm_sel
                             RUNTIME.plan_cache.clear()
                     _zero_grads()
                     dist.barrier()
@@ -746,10 +859,13 @@ def main(argv: list[str] | None = None) -> None:
                         calls_list.append(float(c_sum.item()))
                         gpu_imbal_list.append(gpu_imbal)
                 RUNTIME.sel = base_sel
+                RUNTIME.plan_n = base_plan_n
+                RUNTIME.no_swap = base_no_swap
+                RUNTIME.policy = base_policy
                 avg_ms = sum(step_ms_list) / max(1, len(step_ms_list))
                 # Auto-calibrate selector's s_per_unit from the measured static arm step time
                 # (all ranks use the identical all_gathered dt_max average -> collective-safe).
-                if mode == "static" and step_ms_list:
+                if arm_str == "static" and step_ms_list:
                     bench_prep = prepared[warmup_steps:] if warmup_steps < len(prepared) else prepared
                     crit_vals = [
                         arch.num_layers
@@ -787,7 +903,7 @@ def main(argv: list[str] | None = None) -> None:
                     if device.type == "cuda"
                     else 0.0
                 )
-                arm_results[mode] = {
+                arm_results[arm_str] = {
                     "avg_step_ms": round(avg_ms, 3),
                     "p50_step_ms": round(p50_ms, 3),
                     "p90_step_ms": round(p90_ms, 3),
@@ -805,7 +921,7 @@ def main(argv: list[str] | None = None) -> None:
                 }
                 if rank == 0:
                     print(
-                        f"[h3-arm] mode={mode:<10} bwd={relay_cfg.bwd} xfer={relay_cfg.xfer} "
+                        f"[h3-arm] mode={arm_str:<16} bwd={relay_cfg.bwd} xfer={relay_cfg.xfer} "
                         f"pack={int(relay_cfg.pack_coresident)} "
                         f"avg_step_ms={avg_ms:.2f} (p50={p50_ms:.2f} p90={p90_ms:.2f}) "
                         f"gpu_imbal={avg_gpu_imbal:.2f}% blk_calls={avg_calls:.0f} "
@@ -816,9 +932,13 @@ def main(argv: list[str] | None = None) -> None:
             if "static" in arm_results:
                 base_ms = arm_results["static"]["avg_step_ms"]
                 base_mem = arm_results["static"]["peak_mem_gib"]
+                nt_key = next(
+                    (k for k in arm_results if k == "notransfer" or k.startswith("notransfer@")),
+                    None,
+                )
                 nt_spd = (
-                    base_ms / max(arm_results["notransfer"]["avg_step_ms"], 1e-9)
-                    if "notransfer" in arm_results
+                    base_ms / max(arm_results[nt_key]["avg_step_ms"], 1e-9)
+                    if nt_key is not None
                     else None
                 )
                 theo_spd = float(wl_stats.theo_speedup)
@@ -851,7 +971,7 @@ def main(argv: list[str] | None = None) -> None:
                         if rz_th is not None:
                             rz_str += f" | real/theo={rz_th:5.1f}%"
                         print(
-                            f"  {m:<10}: {rec['avg_step_ms']:8.2f} ms | "
+                            f"  {m:<16}: {rec['avg_step_ms']:8.2f} ms | "
                             f"speedup={rec['speedup_vs_v1']:.4f}x ({rec['gain_vs_v1_pct']:+.2f}%)"
                             f"{rz_str} | "
                             f"MFU={rec['mfu_pct']:5.2f}% ({rec['tflops_per_rank']:.1f} TF/s) | "
@@ -871,17 +991,25 @@ def main(argv: list[str] | None = None) -> None:
                         parts.append(
                             f"DynCP v1 (static) {arm_results['static']['speedup_vs_static_cp']:.4f}x"
                         )
-                    for rm_key in ("relaym", "relay"):
-                        if rm_key in arm_results:
-                            extra = (
-                                f" | Relay/DynCP={arm_results[rm_key]['speedup_vs_v1']:.4f}x"
-                                if "speedup_vs_v1" in arm_results[rm_key]
-                                else ""
-                            )
-                            parts.append(
-                                f"+TailRelay ({rm_key}) {arm_results[rm_key]['speedup_vs_static_cp']:.4f}x{extra}"
-                            )
-                            break
+                    rm_key = next(
+                        (
+                            k
+                            for k in arm_results
+                            if k in ("relaym", "relay")
+                            or k.startswith("relaym@")
+                            or k.startswith("relay@")
+                        ),
+                        None,
+                    )
+                    if rm_key is not None:
+                        extra = (
+                            f" | Relay/DynCP={arm_results[rm_key]['speedup_vs_v1']:.4f}x"
+                            if "speedup_vs_v1" in arm_results[rm_key]
+                            else ""
+                        )
+                        parts.append(
+                            f"+TailRelay ({rm_key}) {arm_results[rm_key]['speedup_vs_static_cp']:.4f}x{extra}"
+                        )
                     print(f"[h3-ladder] {' -> '.join(parts)}", flush=True)
             summary["arms"] = arm_results
         else:
@@ -891,17 +1019,25 @@ def main(argv: list[str] | None = None) -> None:
             beta1 = float(trn_c.get("beta1", 0.9))
             beta2 = float(trn_c.get("beta2", 0.95))
             max_grad_norm = float(trn_c.get("max_grad_norm", 1.0))
+            relay_start_step = int(
+                args.relay_start_step
+                if args.relay_start_step is not None
+                else trn_c.get("relay_start_step", 0)
+            )
 
             optimizer = torch.optim.AdamW(
                 model.parameters(), lr=lr, betas=(beta1, beta2), weight_decay=wd
             )
-            RUNTIME.mode = relay_mode
+            RUNTIME.mode = "static" if relay_start_step > 0 else relay_mode
             RUNTIME.plan_cache.clear()
             if device.type == "cuda":
                 torch.cuda.reset_peak_memory_stats(device)
 
             train_log = []
             for s, (lb, rr, hs_stats, s_tok, m_flops, h_flops) in enumerate(prepared):
+                if relay_start_step > 0 and s == relay_start_step:
+                    RUNTIME.mode = relay_mode
+                    RUNTIME.plan_cache.clear()
                 # Linear warmup then cosine decay
                 if s < warmup_steps:
                     cur_lr = lr * float(s + 1) / max(1, warmup_steps)
@@ -984,6 +1120,7 @@ def main(argv: list[str] | None = None) -> None:
                             allow_swap=not relay_cfg.no_swap,
                             ranks_per_node=relay_cfg.ranks_per_node,
                             intra_node_only=relay_cfg.intra_node_only,
+                            shard_size=relay_cfg.shard_size,
                         )
                     )
                     cand = (n_mov, float(hs_st.get("flops_imbalance_ratio", 1.0)))
