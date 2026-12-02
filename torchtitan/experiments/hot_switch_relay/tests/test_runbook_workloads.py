@@ -111,3 +111,13 @@ def test_real_ct_v6p6_workloads_integrity():
                 assert all(isinstance(x, int) and x > 0 and x % 16 == 0 for x in r)
             if scale == "96g" and "max_tokens_per_rank_dyncp" in meta["offline_eval"][scale]:
                 assert meta["offline_eval"][scale]["max_tokens_per_rank_dyncp"] <= 55000
+
+
+def test_run_runbook_launcher_config_and_env_safety():
+    pkg_dir = Path(__file__).resolve().parent.parent
+    launcher = (pkg_dir / "scripts" / "run_runbook_1201.sh").read_text(encoding="utf-8")
+    assert "minimax_h3_64gpu_h100_96g.toml" in launcher
+    assert (pkg_dir / "configs" / "minimax_h3_64gpu_h100_96g.toml").is_file()
+    assert 'export PYTORCH_CUDA_ALLOC_CONF=' not in launcher
+    assert 'AC_MODE="${AC_MODE:-selective}"' in launcher
+

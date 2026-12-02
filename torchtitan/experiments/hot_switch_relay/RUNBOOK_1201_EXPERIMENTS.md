@@ -84,6 +84,18 @@ NNODES=8 NODE_RANK=${NODE_RANK} MASTER_ADDR=${MASTER_ADDR} MASTER_PORT=29500 \
 On **288GB B300** (or H200 with high HBM), set `SCALE=raw` to run the 100%
 unmodified raw `ct_v6p6` sequence lengths.
 
+> **High-MFU defaults & 96GB HBM tuning** (`scripts/run_runbook_1201.sh`):
+> - Uses `configs/minimax_h3_64gpu_h100_96g.toml` with `--ac-mode selective`
+>   (saves FlashAttention / SDPA outputs, avoiding ~64% Attention recomputation),
+>   `--compile` (`torch.compile(dynamic=True)` on SwiGLU & AdaLN), and
+>   `--reduce-dtype bfloat16`.
+> - Does **not** enable `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` by
+>   default (incompatible with PPU-ZW810 VMM allocation).
+> - On clean 96 GiB GPUs, `AC_STRIDE=1` fits compare-modes runs (`maxTk <= 46k`)
+>   and lifts DynCP MFU above 25% (and TailRelay > 32%). If nodes share memory
+>   with external jobs or run `E7` AdamW, set `AC_STRIDE=2` (auto-selected for
+>   `S2-E7-*`) to keep peak HBM ~62–65 GiB.
+
 ### Available `EXP` Targets
 
 - **Stage 1 Validation Gates**:

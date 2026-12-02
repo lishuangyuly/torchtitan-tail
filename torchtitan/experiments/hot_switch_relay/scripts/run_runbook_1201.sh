@@ -19,7 +19,10 @@
 #   NODE_RANK   : This node's rank (default: 0)
 #   MASTER_ADDR : Rendezvous IP/hostname (default: 127.0.0.1)
 #   MASTER_PORT : Rendezvous port (default: 29500)
-#   AC_MODE     : Activation checkpointing mode (default: full; set selective on B300)
+#   AC_MODE     : Activation checkpointing mode (default: selective; saves Attention outputs)
+#   AC_STRIDE   : Selective AC stride (default: 1 for compare-modes, 2 for E7 AdamW; set 2 if VRAM is shared)
+#   COMPILE     : Enable torch.compile(dynamic=True) on SwiGLU & AdaLN (default: 1)
+#   REDUCE_DTYPE: FSDP gradient reduction dtype (default: bfloat16)
 #   EXTRA_ARGS  : Optional extra flags appended to train_h3.py
 
 set -euo pipefail
@@ -28,7 +31,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PKG_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 REPO_ROOT="$(cd "${PKG_DIR}/../../.." && pwd)"
 WL_DIR="${PKG_DIR}/configs/workloads/real_ct_v6p6"
-CFG="${PKG_DIR}/configs/minimax_h3_33b_gpu.toml"
+CFG="${PKG_DIR}/configs/minimax_h3_64gpu_h100_96g.toml"
 
 EXP="${EXP:-S1-4}"
 SCALE="${SCALE:-96g}"
@@ -37,7 +40,10 @@ NNODES="${NNODES:-8}"
 NODE_RANK="${NODE_RANK:-0}"
 MASTER_ADDR="${MASTER_ADDR:-127.0.0.1}"
 MASTER_PORT="${MASTER_PORT:-29500}"
-AC_MODE="${AC_MODE:-full}"
+AC_MODE="${AC_MODE:-selective}"
+AC_STRIDE="${AC_STRIDE:-}"
+COMPILE="${COMPILE:-1}"
+REDUCE_DTYPE="${REDUCE_DTYPE:-bfloat16}"
 OUT_DIR="${OUT_DIR:-${REPO_ROOT}/runbook_1201_outputs}"
 EXTRA_ARGS="${EXTRA_ARGS:-}"
 
@@ -46,20 +52,37 @@ if [[ "${SCALE}" != "96g" && "${SCALE}" != "raw" ]]; then
   exit 1
 fi
 
+if [[ -z "${AC_STRIDE}" ]]; then
+  if [[ "${EXP}" == S2-E7-* ]]; then
+    AC_STRIDE="2"
+  else
+    AC_STRIDE="1"
+  fi
+fi
+
 mkdir -p "${OUT_DIR}"
 
 export PYTHONPATH="${REPO_ROOT}:${PYTHONPATH:-}"
 export TORCH_NCCL_ASYNC_ERROR_HANDLING=1
-export PYTORCH_CUDA_ALLOC_CONF="${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}"
+# NOTE: Do NOT set PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True by default;
+# some GPU drivers (e.g. PPU-ZW810) fail on the first VMM allocation with it enabled.
 
 SEL_CFG="win=2+4+5,ragged=1,t=0.007,s_per_gb=0.08,inter_mult=2.5,extra_call_s=0.008"
+
+COMPILE_FLAG="--no-compile"
+if [[ "${COMPILE}" == "1" || "${COMPILE}" == "true" ]]; then
+  COMPILE_FLAG="--compile"
+fi
 
 COMMON=(
   --config "${CFG}"
   --device cuda
   --backend nccl
   --dtype bfloat16
+  --reduce-dtype "${REDUCE_DTYPE}"
   --ac-mode "${AC_MODE}"
+  --ac-selective-stride "${AC_STRIDE}"
+  "${COMPILE_FLAG}"
   --sp-sizes 1,2,4,8
   --static-cp-sp 8
   --outlier-threshold 1.2
