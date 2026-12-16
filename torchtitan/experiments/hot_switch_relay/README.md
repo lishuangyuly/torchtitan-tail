@@ -20,6 +20,8 @@ This experimental package migrates the **v1 (initial) Hot-Switch dynamic SP sche
 | `train_h3.py` | TOML-driven MiniMax H3 training, multi-arm benchmark & 5-pass gate runner (`configs/minimax_h3_{33b,8gpu,cpu_smoke}.toml`) |
 | `bench.py` | End-to-end CLI experiment & benchmark runner (CPU/Gloo and GPU/NCCL) |
 | `REPRODUCE_MINIMAX_H3.md` | Cross-platform migration, training, and reproduction guide for MiniMax H3 |
+| `paper_materials/` | Final-version experimental reports (internal & public-compliant), consolidated B300 results, system design notes, and the **Dual Open-Source Model × Dual 2025 Open-Source Dataset (`UltraVideo`, `Koala-36M`)** multi-node scaling plan (`64G → 128G → 256G → 512G`) |
+| `configs/workloads/open_2025/` | Ready-to-run 2025 single open-source dataset workload JSONs (`UltraVideo` & `Koala-36M`, `16G–256G`, `raw` & `96g` profiles) |
 
 ## Quick Start
 

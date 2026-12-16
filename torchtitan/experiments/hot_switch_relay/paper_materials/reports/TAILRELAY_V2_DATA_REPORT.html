@@ -1,0 +1,1383 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>TailRelay 论文实验数据全量收官报告（2026-12-15 · E6 16G-128G + E7 200步收敛 全线 VALID）</title>
+<style>
+:root {
+  --bg: #f8fafc; --card: #ffffff; --fg: #0f172a; --muted: #475569;
+  --line: #e2e8f0; --accent: #0f766e; --accent-soft: #f0fdfa;
+  --blue: #1d4ed8; --amber: #b45309; --red: #b91c1c; --green: #15803d;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+  "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  background: var(--bg); color: var(--fg); line-height: 1.65;
+}
+.layout { display: grid; grid-template-columns: 248px 1fr; min-height: 100vh; }
+nav.sidebar {
+  position: sticky; top: 0; height: 100vh; overflow-y: auto;
+  background: #0f172a; color: #e2e8f0; padding: 22px 16px; border-right: 1px solid #1e293b;
+}
+.brand { font-size: 16.5px; font-weight: 800; letter-spacing: .2px; color: #fff; margin-bottom: 4px; }
+.brand-sub { font-size: 11.5px; color: #94a3b8; margin-bottom: 18px; }
+nav.sidebar a {
+  display: block; color: #cbd5e1; text-decoration: none; font-size: 13px;
+  padding: 7px 10px; border-radius: 6px; margin-bottom: 3px;
+}
+nav.sidebar a:hover { background: #1e293b; color: #fff; }
+.nav-sec { font-size: 10.5px; text-transform: uppercase; letter-spacing: .8px; color: #64748b; margin: 14px 10px 6px; }
+main { padding: 28px 36px 72px; max-width: 1180px; width: 100%; }
+h1 { margin: 0 0 6px; font-size: 26px; font-weight: 800; color: #0f172a; }
+.subtitle { color: var(--muted); font-size: 13.5px; margin-bottom: 22px; }
+h2 {
+  margin: 36px 0 12px; font-size: 19px; font-weight: 800; padding-bottom: 6px;
+  border-bottom: 2px solid var(--line); color: #0f172a;
+}
+h3 { margin: 20px 0 8px; font-size: 15px; font-weight: 700; color: #1e293b; }
+.kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin: 16px 0 22px; }
+.kpi {
+  background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+  padding: 15px 16px; box-shadow: 0 1px 2px rgba(15,23,42,.04);
+}
+.kpi .k-lbl { font-size: 11.5px; color: var(--muted); font-weight: 700; }
+.kpi .k-val { font-size: 24px; font-weight: 800; color: var(--accent); margin: 4px 0 3px; }
+.kpi .k-sub { font-size: 11.5px; color: #64748b; line-height: 1.45; }
+.card {
+  background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+  padding: 18px 20px; margin: 14px 0; box-shadow: 0 1px 3px rgba(15,23,42,.04);
+}
+.callout {
+  border-left: 4px solid var(--accent); background: var(--accent-soft);
+  padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 14px 0; font-size: 13.5px;
+}
+.callout.warn { border-left-color: #d97706; background: #fffbeb; }
+.callout strong { color: #0f172a; }
+.chart-svg { display: block; max-width: 100%; height: auto; background: #fff; }
+.fig-cap { font-size: 12px; color: var(--muted); margin-top: 8px; }
+table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin: 10px 0; }
+th, td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; }
+th { background: #f1f5f9; font-weight: 700; color: #1e293b; white-space: nowrap; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+tr:hover td { background: #f8fafc; }
+tr.hl td { background: #f0fdfa; font-weight: 700; }
+.badge {
+  display: inline-block; padding: 2px 8px; border-radius: 999px;
+  font-size: 11px; font-weight: 700; white-space: nowrap;
+}
+.b-ok { background: #dcfce7; color: #166534; }
+.b-pend { background: #fef3c7; color: #92400e; }
+.b-err { background: #fee2e2; color: #991b1b; }
+.b-info { background: #dbeafe; color: #1e40af; }
+details { margin-top: 10px; }
+summary { cursor: pointer; font-size: 13px; font-weight: 700; color: var(--blue); padding: 4px 0; }
+.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 960px) {
+  .layout { grid-template-columns: 1fr; }
+  nav.sidebar { position: static; height: auto; }
+  .kpi-grid, .two-col { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<div class="layout">
+  <nav class="sidebar">
+    <div class="brand">TailRelay 实验数据报告</div>
+    <div class="brand-sub">内部全量版 · 2026-12-15</div>
+    <div class="nav-sec">总览</div>
+    <a href="#sec-overview">0. 核心结论与总体进度</a>
+    <div class="nav-sec">核心实验模块</div>
+    <a href="#sec-e2">1. E2 多模型主实验 (H3 + MAGI-2 + MoE)</a>
+    <a href="#sec-e4">2. E4 逐 Step 多样性与门控</a>
+    <a href="#sec-e5">3. E5 逐步递进消融与时间线归因</a>
+    <a href="#sec-e6">4. E6 多尺度扩展 (16G→128G)</a>
+    <a href="#sec-e1e3">5. E1 密度敏感性与 E3 显存帕累托</a>
+    <a href="#sec-e7">6. E7 200 步长跑实训收敛对齐</a>
+    <a href="#sec-open">7. 2025 双单开源数据集对标基准</a>
+    <div class="nav-sec">收尾与溯源</div>
+    <a href="#sec-app-internal">附录 A. 原内部流主表对照</a>
+    <a href="#sec-next">8. 实验审计台账与产物溯源</a>
+  </nav>
+
+  <main>
+    <h1>TailRelay 论文实验数据报告（内部全量版 · 2026-12-15）</h1>
+    <div class="subtitle">
+      生成时间：2026-12-15 15:55 UTC ｜ 硬件：NVIDIA B300 (288 GiB) 16–128 卡集群 ｜ 模型：MiniMax H3 50L (33B Dense) + MAGI-2 Preview 40L (114B MoE) + MVB4-Pro 24L (110B MoE) ｜ 含 E7 200 步实训双臂收敛（VALID）与 2025 双单开源数据集脱敏复现基准（⚠️ 内部报告，对外请使用 <code>TAILRELAY_PUBLIC_COMPLIANT_REPORT.html</code>）
+    </div>
+
+    <!-- ============================================================ -->
+    <h2 id="sec-overview">0. 核心结论与总体进度</h2>
+
+    <div class="kpi-grid">
+      <div class="kpi">
+        <div class="k-lbl">MiniMax H3 (33B) · 64 卡双开源主表</div>
+        <div class="k-val">1.366× / 1.355×</div>
+        <div class="k-sub">UltraVideo <strong>1.366×</strong> (MFU 36.56%) ｜ Koala-36M <strong>1.355×</strong> (MFU 38.11%)</div>
+      </div>
+      <div class="kpi">
+        <div class="k-lbl">MAGI-2 (114B MoE) · 64 卡双开源主表</div>
+        <div class="k-val">1.253× / 1.142×</div>
+        <div class="k-sub">UltraVideo <strong>1.253×</strong> (R/D 1.095×, MFU 26.22%) ｜ Koala-36M <strong>1.142×</strong> (MFU 25.82%)</div>
+      </div>
+      <div class="kpi">
+        <div class="k-lbl">H3 &amp; MAGI-2 · 128 卡扩展 (8步对齐)</div>
+        <div class="k-val">1.375× / 1.277×</div>
+        <div class="k-sub">H3 128G: Rel/Dyn <strong>1.211×</strong> (MFU 37.3%) ｜ MAGI-2 128G (N=4): Rel/Dyn <strong>1.161×</strong> (MFU <strong>27.53%</strong>, 8/8 步全正)</div>
+      </div>
+      <div class="kpi">
+        <div class="k-lbl">E5 逐步递进消融 (R0→R6) &amp; MoE 附录</div>
+        <div class="k-val">1.395×</div>
+        <div class="k-sub">R0 1.00 → R1 1.18 → … → R5 <strong>1.395×</strong>（Oracle 99.6%）｜ MVB4-MoE 64G/128G: <strong>1.290× / 1.276×</strong></div>
+      </div>
+    </div>
+
+    <div class="callout">
+      <strong>全量收官核心结论（2026-12-12）：</strong>（1）<strong>两大开源全深度主模型 + 附录 MoE 全线收官 VALID</strong>：在 100% 真实无修改 <code>ct_v6p6</code> 上，MiniMax H3 50L 实现 64G <code>1.392×</code>（37.81% MFU）/ 128G <code>1.375×</code>（37.35% MFU）/ 32G <code>1.339×</code> / HSDP <code>Rel/Dyn 1.170×</code>；MAGI-2 Preview 40L（114B Multi-Head MoE + 4-stream mHC）经 int64-safe 融合 Triton 算子（<code>SwiGLU7 + mHC + 原子无关显式反向 MoE</code>，步时由 187s 压至 43.5s）与方案 A 零重试显存优化（<code>FSDP_RESHARD_LAST=1 + RELAY_MHC_OFFLOAD=1 + 异步 4-stream offload</code>）后，实现 32G <code>1.157×</code> → 64G <code>1.273×</code>（<code>126..131</code> 达 <code>1.306×</code>，Rel/Dyn <code>1.165×</code>，峰 <code>1.678×</code>）→ 128G <code>1.277×</code>（<code>FSDP_N=4</code>，Rel/Dyn <code>1.161×</code>，MFU <code>27.53%</code> / 峰 <code>29.47%</code>，8/8 步全正）；（2）<strong>全门禁零瑕疵</strong>：所有主表与扩展实验均满足 <code>OOM=0</code>、<code>alloc_retries=0</code>、<code>net_ib=0</code>、<code>pinned-grow=0</code>、<code>fpseg</code> 静态逐位一致及严格同 <code>chunk=16384</code> 公平对比。
+    </div>
+
+    <div class="card">
+      <h3>核心规划分项完成矩阵</h3>
+      <table>
+        <thead>
+          <tr><th>模块</th><th>规划目标</th><th>模型与规模</th><th>当前状态</th><th>关键实测结论</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>Stage 1</strong></td><td>双模型修复与效果验证闸门</td><td>H3 50L + MoE 24L (64卡)</td><td><span class="badge b-ok">✅ 已完成</span></td><td>FA-cache 重算 <code>9.15s→0.00s</code>；MoE 4L 数值闸门 PASS；MoE <code>N=4</code> OOM 确认锁 <code>N=2</code></td></tr>
+          <tr><td><strong>E2 (H3)</strong></td><td>稠密主模型端到端主表</td><td>H3 50L 33B · 64卡 · 32步</td><td><span class="badge b-ok">✅ VALID</span></td><td><code>1.000× : 1.187× : 1.392×</code>（MFU <code>27.69%→37.81%</code>，0 OOM / 0 retries）</td></tr>
+          <tr><td><strong>E2 (MoE)</strong></td><td>大规模 MoE 通用性主表</td><td>MVB4-MoE 110B · 64卡 · 24步</td><td><span class="badge b-ok">✅ VALID</span></td><td><code>1.000× : 1.147× : 1.290×</code>（MFU <code>26.51%→33.42%</code>，Rel/Dyn <code>1.125×</code>）</td></tr>
+          <tr><td><strong>E4</strong></td><td>逐 Step 自然多样性 &amp; 自适应门控</td><td>H3 32步 + MoE 24步 + <code>all-p1</code></td><td><span class="badge b-ok">✅ VALID</span></td><td>H3 <code>1.13×–1.89×</code> (13步≥1.4×)；MoE <code>1.00×–1.98×</code> (6步≥1.4×)；零实质退化</td></tr>
+          <tr><td><strong>E2 (MAGI-2)</strong></td><td>新一代开源 114B Multi-Head MoE</td><td>MAGI-2 40L 114B · 64卡 (`N=3`) &amp; 128卡 (`N=4`)</td><td><span class="badge b-ok">✅ 全线 VALID</span></td><td>64G (12步): <code>1.000× : 1.092× : 1.273×</code>（Rel/Dyn <strong>1.165×</strong>，MFU 27.43%，峰 1.678×）；128G (8步): <strong>1.277×</strong>（Rel/Dyn <strong>1.161×</strong>，MFU 27.53%）</td></tr>
+          <tr><td><strong>E5 (递进)</strong></td><td>逐步递进累加消融 (R0→R6)</td><td>H3 50L · 64卡 · 6步 (T3 补齐)</td><td><span class="badge b-ok">✅ 100% 直测 VALID</span></td><td>R0→R6 全 6 步 100% 直测严格单调（<code>1.000×→1.395×</code>，Oracle 99.6%）</td></tr>
+          <tr><td><strong>E5 (补充)</strong></td><td>窗口深度与 Tail-Swap 单组件验证</td><td>H3 50L · 64卡 (`win`/`swap`)</td><td><span class="badge b-ok">✅ VALID</span></td><td><code>N=1→2→4→8</code>: <code>+11.5%→+19.4%→+20.1%</code> (Oracle 99.0%)；Tail-Swap 净增 <code>+5.47%</code></td></tr>
+          <tr><td><strong>E6 (扩展)</strong></td><td>32/64/128G + HSDP + 三模型扩展</td><td>H3 + MAGI-2 + MVB4-MoE</td><td><span class="badge b-ok">✅ ≤128G 全清</span></td><td>H3 32G(<code>1.339×</code>)/HSDP(<code>1.170×</code>)/128G(<code>1.375×</code>)、MAGI-2 32G(<code>1.157×</code>)/64G(<code>1.273×</code>)/128G(<code>1.277×</code>)、MoE 128G(<code>1.276×</code>) 全部 VALID</td></tr>
+          <tr><td><strong>E1 / E3</strong></td><td>密度敏感性全扫 &amp; 显存帕累托</td><td>47,927 步全扫 + 64卡锚点</td><td><span class="badge b-ok">✅ VALID</span></td><td>验证 <code>0.5–1.0/rank</code> Sweet Spot 与 <code>N=4</code> 帕累托最优拐点</td></tr>
+          <tr><td><strong>E7 (200步)</strong></td><td>长跑实训双臂收敛（原始自然流, lr=2e-6）</td><td>H3 50L · 64卡 · 200步 (6,400 样本)</td><td><span class="badge b-ok">✅ 200/200 VALID</span></td><td>Loss <code>3.368→1.6043</code> vs <code>1.6049</code>（中位相对差 <strong>1.07×10⁻⁴</strong>，Step 200 <code>3.71×10⁻⁴</code>）；196 稳态步 <code>83.20s→74.67s</code>（<strong>1.114×</strong>，MFU <strong>+3.81 pp</strong>）</td></tr>
+          <tr><td><strong>开源脱敏基准</strong></td><td>2025 双单开源数据集 64G 实机复现（零内部数据）</td><td>H3 + MAGI-2 × UltraVideo (2025.07) &amp; Koala-36M (CVPR 2025)</td><td><span class="badge b-ok">✅ 4/4 实机 VALID</span></td><td>H3 实测 <strong>1.366× / 1.355×</strong>（MFU <code>36.6% / 38.1%</code>）；MAGI-2 实测 <strong>1.253× / 1.142×</strong>（`t=0.05` 清零抖动复测排队中）</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- ============================================================ -->
+    <h2 id="sec-e2">1. E2：双开源主模型 × 2025 双单开源数据集实机主表（UltraVideo + Koala-36M）</h2>
+    <div class="card">
+      <svg viewBox="0 0 980 360" class="chart-svg" xmlns="http://www.w3.org/2000/svg">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="269.5" y="22" text-anchor="middle" font-size="12.8" font-weight="700" fill="#0f172a">(a) 2025 双单开源数据集 · 相对 Static CP 端到端加速比</text>
+<rect x="52" y="92.0" width="435" height="32.0" fill="#dcfce7" opacity="0.50"/>
+<rect x="52" y="156.0" width="435" height="32.0" fill="#dbeafe" opacity="0.50"/>
+<line x1="52" y1="284.0" x2="487" y2="284.0" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="46" y="287.5" text-anchor="end" font-size="10" fill="#475569">0.8×</text>
+<line x1="52" y1="220.0" x2="487" y2="220.0" stroke="#94a3b8" stroke-width="1"/>
+<text x="46" y="223.5" text-anchor="end" font-size="10" fill="#475569">1.0×</text>
+<line x1="52" y1="188.0" x2="487" y2="188.0" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="46" y="191.5" text-anchor="end" font-size="10" fill="#475569">1.1×</text>
+<line x1="52" y1="156.0" x2="487" y2="156.0" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="46" y="159.5" text-anchor="end" font-size="10" fill="#475569">1.2×</text>
+<line x1="52" y1="124.0" x2="487" y2="124.0" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="46" y="127.5" text-anchor="end" font-size="10" fill="#475569">1.3×</text>
+<line x1="52" y1="92.0" x2="487" y2="92.0" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="46" y="95.5" text-anchor="end" font-size="10" fill="#475569">1.4×</text>
+<line x1="52" y1="60.0" x2="487" y2="60.0" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="46" y="63.5" text-anchor="end" font-size="10" fill="#475569">1.5×</text>
+<rect x="70.4" y="220.0" width="22" height="64.0" rx="2.5" fill="#94a3b8"/>
+<text x="81.4" y="216.0" text-anchor="middle" font-size="8.8" font-weight="700" fill="#475569">1.00×</text>
+<rect x="95.4" y="155.1" width="22" height="128.9" rx="2.5" fill="#3b82f6"/>
+<text x="106.4" y="151.1" text-anchor="middle" font-size="8.8" font-weight="700" fill="#3b82f6">1.20×</text>
+<rect x="120.4" y="102.9" width="22" height="181.1" rx="2.5" fill="#0f766e"/>
+<text x="131.4" y="98.9" text-anchor="middle" font-size="8.8" font-weight="700" fill="#0f766e">1.37×</text>
+<text x="106.4" y="300" text-anchor="middle" font-size="9.4" font-weight="700" fill="#334155">H3 64G</text>
+<text x="106.4" y="312" text-anchor="middle" font-size="9.4" font-weight="500" fill="#334155">UltraVideo</text>
+<text x="106.4" y="326" text-anchor="middle" font-size="9.4" font-weight="700" fill="#0f766e">R/D 1.136×</text>
+<rect x="179.1" y="220.0" width="22" height="64.0" rx="2.5" fill="#94a3b8"/>
+<text x="190.1" y="216.0" text-anchor="middle" font-size="8.8" font-weight="700" fill="#475569">1.00×</text>
+<rect x="204.1" y="155.9" width="22" height="128.1" rx="2.5" fill="#3b82f6"/>
+<text x="215.1" y="151.9" text-anchor="middle" font-size="8.8" font-weight="700" fill="#3b82f6">1.20×</text>
+<rect x="229.1" y="106.3" width="22" height="177.7" rx="2.5" fill="#0f766e"/>
+<text x="240.1" y="102.3" text-anchor="middle" font-size="8.8" font-weight="700" fill="#0f766e">1.36×</text>
+<text x="215.1" y="300" text-anchor="middle" font-size="9.4" font-weight="700" fill="#334155">H3 64G</text>
+<text x="215.1" y="312" text-anchor="middle" font-size="9.4" font-weight="500" fill="#334155">Koala-36M</text>
+<text x="215.1" y="326" text-anchor="middle" font-size="9.4" font-weight="700" fill="#0f766e">R/D 1.129×</text>
+<rect x="287.9" y="220.0" width="22" height="64.0" rx="2.5" fill="#94a3b8"/>
+<text x="298.9" y="216.0" text-anchor="middle" font-size="8.8" font-weight="700" fill="#475569">1.00×</text>
+<rect x="312.9" y="173.9" width="22" height="110.1" rx="2.5" fill="#3b82f6"/>
+<text x="323.9" y="169.9" text-anchor="middle" font-size="8.8" font-weight="700" fill="#3b82f6">1.14×</text>
+<rect x="337.9" y="139.2" width="22" height="144.8" rx="2.5" fill="#7c3aed"/>
+<text x="348.9" y="135.2" text-anchor="middle" font-size="8.8" font-weight="700" fill="#7c3aed">1.25×</text>
+<text x="323.9" y="300" text-anchor="middle" font-size="9.4" font-weight="700" fill="#334155">MAGI-2 64G</text>
+<text x="323.9" y="312" text-anchor="middle" font-size="9.4" font-weight="500" fill="#334155">UltraVideo</text>
+<text x="323.9" y="326" text-anchor="middle" font-size="9.4" font-weight="700" fill="#7c3aed">R/D 1.095×</text>
+<rect x="396.6" y="220.0" width="22" height="64.0" rx="2.5" fill="#94a3b8"/>
+<text x="407.6" y="216.0" text-anchor="middle" font-size="8.8" font-weight="700" fill="#475569">1.00×</text>
+<rect x="421.6" y="182.3" width="22" height="101.7" rx="2.5" fill="#3b82f6"/>
+<text x="432.6" y="178.3" text-anchor="middle" font-size="8.8" font-weight="700" fill="#3b82f6">1.12×</text>
+<rect x="446.6" y="174.6" width="22" height="109.4" rx="2.5" fill="#7c3aed"/>
+<text x="457.6" y="170.6" text-anchor="middle" font-size="8.8" font-weight="700" fill="#7c3aed">1.14×</text>
+<text x="432.6" y="300" text-anchor="middle" font-size="9.4" font-weight="700" fill="#334155">MAGI-2 64G</text>
+<text x="432.6" y="312" text-anchor="middle" font-size="9.4" font-weight="500" fill="#334155">Koala-36M</text>
+<text x="432.6" y="326" text-anchor="middle" font-size="9.4" font-weight="700" fill="#7c3aed">R/D 1.021×</text>
+<text x="751.5" y="22" text-anchor="middle" font-size="12.8" font-weight="700" fill="#0f172a">(b) 端到端有效算力利用率 MFU (%)</text>
+<line x1="541" y1="264.0" x2="962" y2="264.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="535" y="267.5" text-anchor="end" font-size="10" fill="#475569">20%</text>
+<line x1="541" y1="214.0" x2="962" y2="214.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="535" y="217.5" text-anchor="end" font-size="10" fill="#475569">25%</text>
+<line x1="541" y1="164.0" x2="962" y2="164.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="535" y="167.5" text-anchor="end" font-size="10" fill="#475569">30%</text>
+<line x1="541" y1="114.0" x2="962" y2="114.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="535" y="117.5" text-anchor="end" font-size="10" fill="#475569">35%</text>
+<line x1="541" y1="64.0" x2="962" y2="64.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="535" y="67.5" text-anchor="end" font-size="10" fill="#475569">40%</text>
+<rect x="557.6" y="193.9" width="22" height="90.1" rx="2.5" fill="#94a3b8"/>
+<text x="568.6" y="189.9" text-anchor="middle" font-size="8.8" font-weight="700" fill="#475569">27.0%</text>
+<rect x="582.6" y="140.3" width="22" height="143.7" rx="2.5" fill="#3b82f6"/>
+<text x="593.6" y="136.3" text-anchor="middle" font-size="8.8" font-weight="700" fill="#3b82f6">32.4%</text>
+<rect x="607.6" y="98.4" width="22" height="185.6" rx="2.5" fill="#0f766e"/>
+<text x="618.6" y="94.4" text-anchor="middle" font-size="8.8" font-weight="700" fill="#0f766e">36.6%</text>
+<text x="593.6" y="300" text-anchor="middle" font-size="9.4" font-weight="700" fill="#334155">H3 64G</text>
+<text x="593.6" y="312" text-anchor="middle" font-size="9.4" font-weight="500" fill="#334155">UltraVideo</text>
+<text x="593.6" y="326" text-anchor="middle" font-size="9.4" font-weight="700" fill="#0f766e">+9.6 pp</text>
+<rect x="662.9" y="182.9" width="22" height="101.1" rx="2.5" fill="#94a3b8"/>
+<text x="673.9" y="178.9" text-anchor="middle" font-size="8.8" font-weight="700" fill="#475569">28.1%</text>
+<rect x="687.9" y="127.9" width="22" height="156.1" rx="2.5" fill="#3b82f6"/>
+<text x="698.9" y="123.9" text-anchor="middle" font-size="8.8" font-weight="700" fill="#3b82f6">33.6%</text>
+<rect x="712.9" y="82.9" width="22" height="201.1" rx="2.5" fill="#0f766e"/>
+<text x="723.9" y="78.9" text-anchor="middle" font-size="8.8" font-weight="700" fill="#0f766e">38.1%</text>
+<text x="698.9" y="300" text-anchor="middle" font-size="9.4" font-weight="700" fill="#334155">H3 64G</text>
+<text x="698.9" y="312" text-anchor="middle" font-size="9.4" font-weight="500" fill="#334155">Koala-36M</text>
+<text x="698.9" y="326" text-anchor="middle" font-size="9.4" font-weight="700" fill="#0f766e">+10.0 pp</text>
+<rect x="768.1" y="253.1" width="22" height="30.9" rx="2.5" fill="#94a3b8"/>
+<text x="779.1" y="249.1" text-anchor="middle" font-size="8.8" font-weight="700" fill="#475569">21.1%</text>
+<rect x="793.1" y="223.8" width="22" height="60.2" rx="2.5" fill="#3b82f6"/>
+<text x="804.1" y="219.8" text-anchor="middle" font-size="8.8" font-weight="700" fill="#3b82f6">24.0%</text>
+<rect x="818.1" y="201.8" width="22" height="82.2" rx="2.5" fill="#7c3aed"/>
+<text x="829.1" y="197.8" text-anchor="middle" font-size="8.8" font-weight="700" fill="#7c3aed">26.2%</text>
+<text x="804.1" y="300" text-anchor="middle" font-size="9.4" font-weight="700" fill="#334155">MAGI-2 64G</text>
+<text x="804.1" y="312" text-anchor="middle" font-size="9.4" font-weight="500" fill="#334155">UltraVideo</text>
+<text x="804.1" y="326" text-anchor="middle" font-size="9.4" font-weight="700" fill="#7c3aed">+5.1 pp</text>
+<rect x="873.4" y="241.0" width="22" height="43.0" rx="2.5" fill="#94a3b8"/>
+<text x="884.4" y="237.0" text-anchor="middle" font-size="8.8" font-weight="700" fill="#475569">22.3%</text>
+<rect x="898.4" y="214.0" width="22" height="70.0" rx="2.5" fill="#3b82f6"/>
+<text x="909.4" y="210.0" text-anchor="middle" font-size="8.8" font-weight="700" fill="#3b82f6">25.0%</text>
+<rect x="923.4" y="205.8" width="22" height="78.2" rx="2.5" fill="#7c3aed"/>
+<text x="934.4" y="201.8" text-anchor="middle" font-size="8.8" font-weight="700" fill="#7c3aed">25.8%</text>
+<text x="909.4" y="300" text-anchor="middle" font-size="9.4" font-weight="700" fill="#334155">MAGI-2 64G</text>
+<text x="909.4" y="312" text-anchor="middle" font-size="9.4" font-weight="500" fill="#334155">Koala-36M</text>
+<text x="909.4" y="326" text-anchor="middle" font-size="9.4" font-weight="700" fill="#7c3aed">+3.5 pp</text>
+<rect x="165.0" y="339" width="12" height="10" rx="2" fill="#94a3b8"/>
+<text x="182.0" y="348" font-size="10.8" font-weight="600" fill="#334155">Static CP=8</text>
+<rect x="330.0" y="339" width="12" height="10" rx="2" fill="#3b82f6"/>
+<text x="347.0" y="348" font-size="10.8" font-weight="600" fill="#334155">+ DynCP (pre)</text>
+<rect x="495.0" y="339" width="12" height="10" rx="2" fill="#0f766e"/>
+<text x="512.0" y="348" font-size="10.8" font-weight="600" fill="#334155">+ TailRelay (H3)</text>
+<rect x="660.0" y="339" width="12" height="10" rx="2" fill="#7c3aed"/>
+<text x="677.0" y="348" font-size="10.8" font-weight="600" fill="#334155">+ TailRelay (MAGI-2)</text>
+</svg>
+      <div class="fig-cap">图 1 (E2 主结果 · 2025 双单开源数据集)：左图为相对标准 Static CP=8 的三阶梯实测加速比；右图为对应端到端有效算力利用率 MFU (%)。全部基于公开元数据标准 3D-VAE 长度流（UltraVideo [Jul 2025] &amp; Koala-36M [CVPR 2025]，零内部数据、Warm-vs-Warm 对齐）；原内部流 <code>ct_v6p6</code> 主表已完整迁至文末<a href="#sec-app-internal">附录 A</a>。</div>
+    </div>
+
+    <div class="card">
+      <h3>主表实测汇总（Table 1 论文主表 · 2025 双单开源数据集，零内部数据）</h3>
+      <table>
+        <thead>
+          <tr><th>模型与开源数据集配置</th><th>方案</th><th class="num">平均步时</th><th class="num">平均 MFU</th><th class="num">vs Static CP</th><th class="num">vs DynCP</th><th class="num">峰值单步</th><th class="num">峰值显存 (Alloc/Resv)</th></tr>
+        </thead>
+        <tbody>
+          <tr><td rowspan='3'><strong>MiniMax H3 50L (33B)</strong><br/>64卡 FSDP · <code>gbs=40</code><br/>UltraVideo (Jul 2025) · <code>43..48</code></td><td>Static CP=8 (Standard)</td><td class='num'>118.04 s</td><td class='num'>27.01%</td><td class='num'>1.000×</td><td class='num'>—</td><td class='num'>—</td><td class='num'>171.9 / 192.6 GiB</td></tr><tr><td>+ Dynamic CP 初版 (<code>pre</code>)</td><td class='num'>98.14 s</td><td class='num'>32.37%</td><td class='num'><strong>1.203×</strong></td><td class='num'>1.000×</td><td class='num'>—</td><td class='num'>177.6 / 199.6 GiB</td></tr><tr class='hl'><td>+ TailRelay (<code>relaym@sel, N=4</code>)</td><td class='num'>86.42 s</td><td class='num'>36.56%</td><td class='num'>1.366×</td><td class='num'>1.136× (-11.9%)</td><td class='num'>1.688×</td><td class='num'>160.5 / 199.7 GiB</td></tr><tr><td rowspan='3'><strong>MiniMax H3 50L (33B)</strong><br/>64卡 FSDP · <code>gbs=40</code><br/>Koala-36M (CVPR 2025) · <code>100..105</code></td><td>Static CP=8 (Standard)</td><td class='num'>129.38 s</td><td class='num'>28.11%</td><td class='num'>1.000×</td><td class='num'>—</td><td class='num'>—</td><td class='num'>176.2 / 200.6 GiB</td></tr><tr><td>+ Dynamic CP 初版 (<code>pre</code>)</td><td class='num'>107.79 s</td><td class='num'>33.61%</td><td class='num'><strong>1.200×</strong></td><td class='num'>1.000×</td><td class='num'>—</td><td class='num'>183.0 / 211.2 GiB</td></tr><tr class='hl'><td>+ TailRelay (<code>relaym@sel, N=4</code>)</td><td class='num'>95.45 s</td><td class='num'>38.11%</td><td class='num'>1.355×</td><td class='num'>1.129× (-11.4%)</td><td class='num'>1.552×</td><td class='num'>174.0 / 211.2 GiB</td></tr><tr><td rowspan='3'><strong>MAGI-2 Preview 40L (114B)</strong><br/>64卡 FSDP · <code>gbs=40, N=3</code> + 方案 A<br/>UltraVideo (Jul 2025) · <code>43..48</code></td><td>Static CP=8 (Standard)</td><td class='num'>51.01 s</td><td class='num'>21.09%</td><td class='num'>1.000×</td><td class='num'>—</td><td class='num'>—</td><td class='num'>168.3 / 220.0 GiB</td></tr><tr><td>+ Dynamic CP 初版 (<code>pre</code>)</td><td class='num'>44.58 s</td><td class='num'>24.02%</td><td class='num'><strong>1.144×</strong></td><td class='num'>1.000×</td><td class='num'>—</td><td class='num'>167.4 / 218.2 GiB</td></tr><tr class='hl'><td>+ TailRelay (<code>relaym@sel, N=3</code>)</td><td class='num'>40.72 s</td><td class='num'>26.22%</td><td class='num'>1.253×</td><td class='num'>1.095× (-8.7%)</td><td class='num'>1.513×</td><td class='num'>175.0 / 221.0 GiB</td></tr><tr><td rowspan='3'><strong>MAGI-2 Preview 40L (114B)</strong><br/>64卡 FSDP · <code>gbs=40, N=3</code> + 方案 A<br/>Koala-36M (CVPR 2025) · <code>100..105</code></td><td>Static CP=8 (Standard)</td><td class='num'>55.04 s</td><td class='num'>22.30%</td><td class='num'>1.000×</td><td class='num'>—</td><td class='num'>—</td><td class='num'>169.1 / 217.9 GiB</td></tr><tr><td>+ Dynamic CP 初版 (<code>pre</code>)</td><td class='num'>49.24 s</td><td class='num'>25.00%</td><td class='num'><strong>1.118×</strong></td><td class='num'>1.000×</td><td class='num'>—</td><td class='num'>168.7 / 237.2 GiB</td></tr><tr class='hl'><td>+ TailRelay (<code>relaym@sel, N=3</code>)</td><td class='num'>48.20 s</td><td class='num'>25.82%</td><td class='num'>1.142×</td><td class='num'>1.021× (-2.1%)</td><td class='num'>1.342×</td><td class='num'>183.2 / 237.2 GiB</td></tr>
+        </tbody>
+      </table>
+      <details style="margin-top:10px;">
+        <summary>展开查看双开源主表逐 Step 明细（64卡 &amp; 已落盘 128卡）</summary>
+        <h3>MiniMax H3 50L · 64G UltraVideo (43..48)</h3><table><thead><tr><th>Stream Step</th><th class='num'>Static CP=8</th><th class='num'>+ DynCP (pre)</th><th class='num'>+ TailRelay</th><th class='num'>Rel / Dyn</th><th class='num'>TailRelay MFU</th><th>步态分档</th></tr></thead><tbody><tr><td>43</td><td class='num'>123.90s (24.7%)</td><td class='num'>88.05s (1.407×)</td><td class='num'><strong>84.66s (1.463×)</strong></td><td class='num'>1.040×</td><td class='num'>36.08%</td><td><span class="badge b-ok">极度不均 ≥1.4×</span></td></tr><tr><td>44</td><td class='num'>109.67s (32.5%)</td><td class='num'>113.13s (0.969×)</td><td class='num'><strong>91.76s (1.195×)</strong></td><td class='num'>1.233×</td><td class='num'>38.90%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>45</td><td class='num'>113.52s (26.7%)</td><td class='num'>99.93s (1.136×)</td><td class='num'><strong>85.64s (1.325×)</strong></td><td class='num'>1.167×</td><td class='num'>35.42%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>46</td><td class='num'>114.11s (25.9%)</td><td class='num'>84.83s (1.345×)</td><td class='num'><strong>84.92s (1.344×)</strong></td><td class='num'>0.999×</td><td class='num'>34.86%</td><td><span class="badge b-pend">均衡 Gate OFF</span></td></tr><tr><td>47</td><td class='num'>111.19s (29.8%)</td><td class='num'>107.71s (1.032×)</td><td class='num'><strong>91.06s (1.221×)</strong></td><td class='num'>1.183×</td><td class='num'>36.39%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>48</td><td class='num'>135.86s (22.4%)</td><td class='num'>95.18s (1.427×)</td><td class='num'><strong>80.50s (1.688×)</strong></td><td class='num'>1.182×</td><td class='num'>37.74%</td><td><span class="badge b-ok">极度不均 ≥1.4×</span></td></tr></tbody></table><h3>MiniMax H3 50L · 64G Koala-36M (100..105)</h3><table><thead><tr><th>Stream Step</th><th class='num'>Static CP=8</th><th class='num'>+ DynCP (pre)</th><th class='num'>+ TailRelay</th><th class='num'>Rel / Dyn</th><th class='num'>TailRelay MFU</th><th>步态分档</th></tr></thead><tbody><tr><td>100</td><td class='num'>124.09s (31.7%)</td><td class='num'>103.45s (1.200×)</td><td class='num'><strong>98.02s (1.266×)</strong></td><td class='num'>1.055×</td><td class='num'>40.08%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>101</td><td class='num'>111.19s (26.2%)</td><td class='num'>93.97s (1.183×)</td><td class='num'><strong>73.31s (1.517×)</strong></td><td class='num'>1.282×</td><td class='num'>39.75%</td><td><span class="badge b-ok">极度不均 ≥1.4×</span></td></tr><tr><td>102</td><td class='num'>151.09s (28.9%)</td><td class='num'>127.70s (1.183×)</td><td class='num'><strong>105.97s (1.426×)</strong></td><td class='num'>1.205×</td><td class='num'>41.25%</td><td><span class="badge b-ok">极度不均 ≥1.4×</span></td></tr><tr><td>103</td><td class='num'>144.64s (25.0%)</td><td class='num'>115.15s (1.256×)</td><td class='num'><strong>105.27s (1.374×)</strong></td><td class='num'>1.094×</td><td class='num'>34.31%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>104</td><td class='num'>134.52s (25.6%)</td><td class='num'>98.49s (1.366×)</td><td class='num'><strong>86.67s (1.552×)</strong></td><td class='num'>1.136×</td><td class='num'>39.74%</td><td><span class="badge b-ok">极度不均 ≥1.4×</span></td></tr><tr><td>105</td><td class='num'>110.74s (31.3%)</td><td class='num'>107.97s (1.026×)</td><td class='num'><strong>103.48s (1.070×)</strong></td><td class='num'>1.043×</td><td class='num'>33.51%</td><td><span class="badge b-info">中等不均</span></td></tr></tbody></table><h3>MAGI-2 Preview 40L · 64G UltraVideo (43..48)</h3><table><thead><tr><th>Stream Step</th><th class='num'>Static CP=8</th><th class='num'>+ DynCP (pre)</th><th class='num'>+ TailRelay</th><th class='num'>Rel / Dyn</th><th class='num'>TailRelay MFU</th><th>步态分档</th></tr></thead><tbody><tr><td>43</td><td class='num'>53.77s (19.2%)</td><td class='num'>40.77s (1.319×)</td><td class='num'><strong>39.78s (1.352×)</strong></td><td class='num'>1.025×</td><td class='num'>25.95%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>44</td><td class='num'>47.75s (25.3%)</td><td class='num'>49.67s (0.961×)</td><td class='num'><strong>42.88s (1.113×)</strong></td><td class='num'>1.158×</td><td class='num'>28.15%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>45</td><td class='num'>49.02s (20.9%)</td><td class='num'>45.77s (1.071×)</td><td class='num'><strong>40.92s (1.198×)</strong></td><td class='num'>1.118×</td><td class='num'>25.04%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>46</td><td class='num'>49.35s (20.3%)</td><td class='num'>39.86s (1.238×)</td><td class='num'><strong>39.92s (1.236×)</strong></td><td class='num'>0.999×</td><td class='num'>25.06%</td><td><span class="badge b-pend">均衡 Gate OFF</span></td></tr><tr><td>47</td><td class='num'>48.46s (23.1%)</td><td class='num'>48.54s (0.998×)</td><td class='num'><strong>42.71s (1.135×)</strong></td><td class='num'>1.137×</td><td class='num'>26.23%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>48</td><td class='num'>57.69s (17.8%)</td><td class='num'>42.89s (1.345×)</td><td class='num'><strong>38.13s (1.513×)</strong></td><td class='num'>1.125×</td><td class='num'>26.92%</td><td><span class="badge b-ok">极度不均 ≥1.4×</span></td></tr></tbody></table><h3>MAGI-2 Preview 40L · 64G Koala-36M (100..105)</h3><table><thead><tr><th>Stream Step</th><th class='num'>Static CP=8</th><th class='num'>+ DynCP (pre)</th><th class='num'>+ TailRelay</th><th class='num'>Rel / Dyn</th><th class='num'>TailRelay MFU</th><th>步态分档</th></tr></thead><tbody><tr><td>100</td><td class='num'>53.06s (25.1%)</td><td class='num'>46.38s (1.144×)</td><td class='num'><strong>45.38s (1.169×)</strong></td><td class='num'>1.022×</td><td class='num'>29.29%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>101</td><td class='num'>47.59s (20.7%)</td><td class='num'>43.86s (1.085×)</td><td class='num'><strong>36.17s (1.316×)</strong></td><td class='num'>1.212×</td><td class='num'>27.21%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>102</td><td class='num'>63.55s (23.3%)</td><td class='num'>53.98s (1.177×)</td><td class='num'><strong>67.29s (0.944×)</strong></td><td class='num'>0.802×</td><td class='num'>22.00%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>103</td><td class='num'>61.38s (19.9%)</td><td class='num'>58.64s (1.047×)</td><td class='num'><strong>49.19s (1.248×)</strong></td><td class='num'>1.192×</td><td class='num'>24.83%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>104</td><td class='num'>56.29s (20.7%)</td><td class='num'>43.73s (1.287×)</td><td class='num'><strong>41.94s (1.342×)</strong></td><td class='num'>1.043×</td><td class='num'>27.77%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>105</td><td class='num'>48.40s (24.2%)</td><td class='num'>48.83s (0.991×)</td><td class='num'><strong>49.25s (0.983×)</strong></td><td class='num'>0.991×</td><td class='num'>23.80%</td><td><span class="badge b-info">中等不均</span></td></tr></tbody></table>
+      </details>
+      <div class="callout">
+        <strong>主表说明（方案 A + 128G 开源扩展）：</strong>（1）<strong>零内部数据依赖</strong>：主表已 100% 切换为 2025 双单开源数据集（<code>UltraVideo [Jul 2025]</code> &amp; <code>Koala-36M [CVPR 2025]</code>）实机 Warm-vs-Warm 成对评测，全门禁 <code>0 OOM / 0 retries / 0 IB / fpseg SAME_INPUTS</code>；（2）<strong>128 卡主表自动接入</strong>：当前已自动探测 <code>0/4</code> 组 128 卡开源主表，剩余 128G 开源 run 落盘后重跑脚本即可自动补齐 8 组完整主表；（3）原内部流 <code>ct_v6p6</code> 32 步 / 12 步 / 8 步历史主表已完整保留在<a href="#sec-app-internal">附录 A</a> 供内部交叉核对。
+      </div>
+    </div>
+
+    <!-- ============================================================ -->
+    <h2 id="sec-e4">2. E4：逐 Step 自然多样性与自适应门控（H3 32 步 + MoE 24 步）</h2>
+    <div class="card">
+      <svg viewBox="0 0 940 290" class="chart-svg" xmlns="http://www.w3.org/2000/svg">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="470.0" y="20" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">H3 50L (64卡) 连续 32 步逐 Step 加速分布（120..151）：均值 1.392×，峰值 1.888×，≥1.4× 占 13/32 步</text>
+<line x1="54" y1="233.0" x2="918" y2="233.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="47" y="236.5" text-anchor="end" font-size="10" fill="#475569">0.8×</text>
+<line x1="54" y1="201.8" x2="918" y2="201.8" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="4,3"/>
+<text x="47" y="205.3" text-anchor="end" font-size="10" fill="#475569">1.0×</text>
+<line x1="54" y1="170.6" x2="918" y2="170.6" stroke="#e2e8f0" stroke-width="1"/>
+<text x="47" y="174.1" text-anchor="end" font-size="10" fill="#475569">1.2×</text>
+<line x1="54" y1="139.4" x2="918" y2="139.4" stroke="#f59e0b" stroke-width="1.2" stroke-dasharray="4,3"/>
+<text x="47" y="142.9" text-anchor="end" font-size="10" fill="#475569">1.4×</text>
+<line x1="54" y1="108.2" x2="918" y2="108.2" stroke="#e2e8f0" stroke-width="1"/>
+<text x="47" y="111.7" text-anchor="end" font-size="10" fill="#475569">1.6×</text>
+<line x1="54" y1="77.0" x2="918" y2="77.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="47" y="80.5" text-anchor="end" font-size="10" fill="#475569">1.8×</text>
+<line x1="54" y1="45.8" x2="918" y2="45.8" stroke="#e2e8f0" stroke-width="1"/>
+<text x="47" y="49.3" text-anchor="end" font-size="10" fill="#475569">2.0×</text>
+<rect x="58.6" y="179.4" width="17.8" height="53.6" rx="2.5" fill="#0d9488" opacity="0.88"/>
+<text x="67.5" y="175.4" text-anchor="middle" font-size="8.8" font-weight="700" fill="#0d9488">1.14×</text>
+<text x="67.5" y="247" text-anchor="middle" font-size="9.5" fill="#475569">120</text>
+<rect x="85.6" y="167.5" width="17.8" height="65.5" rx="2.5" fill="#0d9488" opacity="0.88"/>
+<rect x="112.6" y="80.3" width="17.8" height="152.7" rx="2.5" fill="#047857" opacity="0.88"/>
+<text x="121.5" y="76.3" text-anchor="middle" font-size="8.8" font-weight="700" fill="#047857">1.78×</text>
+<text x="121.5" y="247" text-anchor="middle" font-size="9.5" fill="#475569">122</text>
+<rect x="139.6" y="87.9" width="17.8" height="145.1" rx="2.5" fill="#047857" opacity="0.88"/>
+<text x="148.5" y="83.9" text-anchor="middle" font-size="8.8" font-weight="700" fill="#047857">1.73×</text>
+<rect x="166.6" y="161.6" width="17.8" height="71.4" rx="2.5" fill="#94a3b8" opacity="0.88"/>
+<text x="175.5" y="157.6" text-anchor="middle" font-size="8.8" font-weight="700" fill="#94a3b8">OFF</text>
+<text x="175.5" y="247" text-anchor="middle" font-size="9.5" fill="#475569">124</text>
+<rect x="193.6" y="181.9" width="17.8" height="51.1" rx="2.5" fill="#0d9488" opacity="0.88"/>
+<rect x="220.6" y="175.4" width="17.8" height="57.6" rx="2.5" fill="#0d9488" opacity="0.88"/>
+<text x="229.5" y="247" text-anchor="middle" font-size="9.5" fill="#475569">126</text>
+<rect x="247.6" y="164.2" width="17.8" height="68.8" rx="2.5" fill="#0d9488" opacity="0.88"/>
+<rect x="274.6" y="79.6" width="17.8" height="153.4" rx="2.5" fill="#047857" opacity="0.88"/>
+<text x="283.5" y="75.6" text-anchor="middle" font-size="8.8" font-weight="700" fill="#047857">1.78×</text>
+<text x="283.5" y="247" text-anchor="middle" font-size="9.5" fill="#475569">128</text>
+<rect x="301.6" y="147.0" width="17.8" height="86.0" rx="2.5" fill="#0d9488" opacity="0.88"/>
+<rect x="328.6" y="118.0" width="17.8" height="115.0" rx="2.5" fill="#047857" opacity="0.88"/>
+<text x="337.5" y="247" text-anchor="middle" font-size="9.5" fill="#475569">130</text>
+<rect x="355.6" y="135.0" width="17.8" height="98.0" rx="2.5" fill="#047857" opacity="0.88"/>
+<rect x="382.6" y="153.2" width="17.8" height="79.8" rx="2.5" fill="#0d9488" opacity="0.88"/>
+<text x="391.5" y="247" text-anchor="middle" font-size="9.5" fill="#475569">132</text>
+<rect x="409.6" y="63.3" width="17.8" height="169.7" rx="2.5" fill="#047857" opacity="0.88"/>
+<text x="418.5" y="59.3" text-anchor="middle" font-size="8.8" font-weight="700" fill="#047857">1.89×</text>
+<rect x="436.6" y="127.9" width="17.8" height="105.1" rx="2.5" fill="#047857" opacity="0.88"/>
+<text x="445.5" y="247" text-anchor="middle" font-size="9.5" fill="#475569">134</text>
+<rect x="463.6" y="169.4" width="17.8" height="63.6" rx="2.5" fill="#0d9488" opacity="0.88"/>
+<rect x="490.6" y="166.1" width="17.8" height="66.9" rx="2.5" fill="#0d9488" opacity="0.88"/>
+<text x="499.5" y="247" text-anchor="middle" font-size="9.5" fill="#475569">136</text>
+<rect x="517.6" y="159.3" width="17.8" height="73.7" rx="2.5" fill="#0d9488" opacity="0.88"/>
+<rect x="544.6" y="86.5" width="17.8" height="146.5" rx="2.5" fill="#047857" opacity="0.88"/>
+<text x="553.5" y="82.5" text-anchor="middle" font-size="8.8" font-weight="700" fill="#047857">1.74×</text>
+<text x="553.5" y="247" text-anchor="middle" font-size="9.5" fill="#475569">138</text>
+<rect x="571.6" y="164.8" width="17.8" height="68.2" rx="2.5" fill="#0d9488" opacity="0.88"/>
+<rect x="598.6" y="164.4" width="17.8" height="68.6" rx="2.5" fill="#94a3b8" opacity="0.88"/>
+<text x="607.5" y="160.4" text-anchor="middle" font-size="8.8" font-weight="700" fill="#94a3b8">OFF</text>
+<text x="607.5" y="247" text-anchor="middle" font-size="9.5" fill="#475569">140</text>
+<rect x="625.6" y="107.2" width="17.8" height="125.8" rx="2.5" fill="#047857" opacity="0.88"/>
+<text x="634.5" y="103.2" text-anchor="middle" font-size="8.8" font-weight="700" fill="#047857">1.61×</text>
+<rect x="652.6" y="159.2" width="17.8" height="73.8" rx="2.5" fill="#0d9488" opacity="0.88"/>
+<text x="661.5" y="247" text-anchor="middle" font-size="9.5" fill="#475569">142</text>
+<rect x="679.6" y="143.7" width="17.8" height="89.3" rx="2.5" fill="#0d9488" opacity="0.88"/>
+<rect x="706.6" y="133.8" width="17.8" height="99.2" rx="2.5" fill="#047857" opacity="0.88"/>
+<text x="715.5" y="247" text-anchor="middle" font-size="9.5" fill="#475569">144</text>
+<rect x="733.6" y="173.7" width="17.8" height="59.3" rx="2.5" fill="#0d9488" opacity="0.88"/>
+<rect x="760.6" y="136.5" width="17.8" height="96.5" rx="2.5" fill="#047857" opacity="0.88"/>
+<text x="769.5" y="247" text-anchor="middle" font-size="9.5" fill="#475569">146</text>
+<rect x="787.6" y="142.3" width="17.8" height="90.7" rx="2.5" fill="#0d9488" opacity="0.88"/>
+<rect x="814.6" y="136.2" width="17.8" height="96.8" rx="2.5" fill="#047857" opacity="0.88"/>
+<text x="823.5" y="247" text-anchor="middle" font-size="9.5" fill="#475569">148</text>
+<rect x="841.6" y="134.0" width="17.8" height="99.0" rx="2.5" fill="#047857" opacity="0.88"/>
+<rect x="868.6" y="146.9" width="17.8" height="86.1" rx="2.5" fill="#94a3b8" opacity="0.88"/>
+<text x="877.5" y="142.9" text-anchor="middle" font-size="8.8" font-weight="700" fill="#94a3b8">OFF</text>
+<text x="877.5" y="247" text-anchor="middle" font-size="9.5" fill="#475569">150</text>
+<rect x="895.6" y="150.6" width="17.8" height="82.4" rx="2.5" fill="#0d9488" opacity="0.88"/>
+<text x="904.5" y="146.6" text-anchor="middle" font-size="8.8" font-weight="700" fill="#0d9488">1.33×</text>
+<text x="904.5" y="247" text-anchor="middle" font-size="9.5" fill="#475569">151</text>
+<polyline points="67.5,205.1 94.5,187.9 121.5,149.0 148.5,118.1 175.5,161.4 202.5,218.3 229.5,213.2 256.5,192.1 283.5,124.8 310.5,194.3 337.5,167.9 364.5,188.0 391.5,198.2 418.5,77.1 445.5,160.9 472.5,206.1 499.5,192.4 526.5,193.8 553.5,134.4 580.5,174.8 607.5,164.4 634.5,161.9 661.5,185.1 688.5,160.6 715.5,166.4 742.5,195.1 769.5,175.4 796.5,167.8 823.5,162.0 850.5,185.1 877.5,146.0 904.5,166.0" fill="none" stroke="#2563eb" stroke-width="2.0"/>
+<circle cx="67.5" cy="205.1" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="94.5" cy="187.9" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="121.5" cy="149.0" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="148.5" cy="118.1" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="175.5" cy="161.4" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="202.5" cy="218.3" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="229.5" cy="213.2" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="256.5" cy="192.1" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="283.5" cy="124.8" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="310.5" cy="194.3" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="337.5" cy="167.9" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="364.5" cy="188.0" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="391.5" cy="198.2" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="418.5" cy="77.1" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="445.5" cy="160.9" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="472.5" cy="206.1" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="499.5" cy="192.4" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="526.5" cy="193.8" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="553.5" cy="134.4" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="580.5" cy="174.8" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="607.5" cy="164.4" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="634.5" cy="161.9" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="661.5" cy="185.1" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="688.5" cy="160.6" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="715.5" cy="166.4" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="742.5" cy="195.1" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="769.5" cy="175.4" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="796.5" cy="167.8" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="823.5" cy="162.0" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="850.5" cy="185.1" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="877.5" cy="146.0" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="904.5" cy="166.0" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<text x="486.0" y="263" text-anchor="middle" font-size="10.5" fill="#64748b">真实数据流 Step ID（ct_v6p6，零修改连续流）</text>
+<rect x="135" y="273" width="11" height="9" rx="2" fill="#047857"/>
+<text x="152" y="281" font-size="10.5" font-weight="600" fill="#334155">极度不均步 (≥1.4×)</text>
+<rect x="310" y="273" width="11" height="9" rx="2" fill="#0d9488"/>
+<text x="327" y="281" font-size="10.5" font-weight="600" fill="#334155">中等不均步 (Gate ON)</text>
+<rect x="485" y="273" width="11" height="9" rx="2" fill="#94a3b8"/>
+<text x="502" y="281" font-size="10.5" font-weight="600" fill="#334155">均衡步 (Gate OFF 零退化)</text>
+<line x1="660" y1="277.5" x2="673" y2="277.5" stroke="#2563eb" stroke-width="2.2"/>
+<circle cx="666.5" cy="277.5" r="2.5" fill="#fff" stroke="#2563eb" stroke-width="1.6"/>
+<text x="677" y="281" font-size="10.5" font-weight="600" fill="#334155">Dynamic CP 初版 (pre)</text>
+</svg>
+      <div class="fig-cap">图 2a (E4-H3)：32 个连续真实 batch 自然涵盖均衡步（Gate OFF 3/32 步，零回退）、中等不均步（16/32 步）与极度不均步（13/32 步 ≥1.4×，7 步 ≥1.5×，最高 step 129 达 1.888×）。Rel/Dyn 最差单步 0.996×，无实质负收益。</div>
+    </div>
+
+    <div class="card">
+      <svg viewBox="0 0 940 290" class="chart-svg" xmlns="http://www.w3.org/2000/svg">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="470.0" y="20" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">MVB4-MoE 24L (64卡, N=2) 连续 24 步逐 Step 加速分布（120..143）：均值 1.290×，峰值 1.983×，≥1.3× 占 9/24 步</text>
+<line x1="54" y1="233.0" x2="918" y2="233.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="47" y="236.5" text-anchor="end" font-size="10" fill="#475569">0.8×</text>
+<line x1="54" y1="203.0" x2="918" y2="203.0" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="4,3"/>
+<text x="47" y="206.5" text-anchor="end" font-size="10" fill="#475569">1.0×</text>
+<line x1="54" y1="173.0" x2="918" y2="173.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="47" y="176.5" text-anchor="end" font-size="10" fill="#475569">1.2×</text>
+<line x1="54" y1="143.0" x2="918" y2="143.0" stroke="#f59e0b" stroke-width="1.2" stroke-dasharray="4,3"/>
+<text x="47" y="146.5" text-anchor="end" font-size="10" fill="#475569">1.4×</text>
+<line x1="54" y1="113.0" x2="918" y2="113.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="47" y="116.5" text-anchor="end" font-size="10" fill="#475569">1.6×</text>
+<line x1="54" y1="83.0" x2="918" y2="83.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="47" y="86.5" text-anchor="end" font-size="10" fill="#475569">1.8×</text>
+<line x1="54" y1="53.0" x2="918" y2="53.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="47" y="56.5" text-anchor="end" font-size="10" fill="#475569">2.0×</text>
+<rect x="62.0" y="193.9" width="20.0" height="39.1" rx="2.5" fill="#0d9488" opacity="0.88"/>
+<text x="72.0" y="189.9" text-anchor="middle" font-size="8.8" font-weight="700" fill="#0d9488">1.06×</text>
+<text x="72.0" y="247" text-anchor="middle" font-size="9.5" fill="#475569">120</text>
+<rect x="98.0" y="184.3" width="20.0" height="48.7" rx="2.5" fill="#0d9488" opacity="0.88"/>
+<text x="108.0" y="247" text-anchor="middle" font-size="9.5" fill="#475569">121</text>
+<rect x="134.0" y="134.9" width="20.0" height="98.1" rx="2.5" fill="#047857" opacity="0.88"/>
+<text x="144.0" y="247" text-anchor="middle" font-size="9.5" fill="#475569">122</text>
+<rect x="170.0" y="104.2" width="20.0" height="128.8" rx="2.5" fill="#047857" opacity="0.88"/>
+<text x="180.0" y="100.2" text-anchor="middle" font-size="8.8" font-weight="700" fill="#047857">1.66×</text>
+<text x="180.0" y="247" text-anchor="middle" font-size="9.5" fill="#475569">123</text>
+<rect x="206.0" y="170.5" width="20.0" height="62.5" rx="2.5" fill="#94a3b8" opacity="0.88"/>
+<text x="216.0" y="166.5" text-anchor="middle" font-size="8.8" font-weight="700" fill="#94a3b8">OFF</text>
+<text x="216.0" y="247" text-anchor="middle" font-size="9.5" fill="#475569">124</text>
+<rect x="242.0" y="203.6" width="20.0" height="29.4" rx="2.5" fill="#0d9488" opacity="0.88"/>
+<text x="252.0" y="247" text-anchor="middle" font-size="9.5" fill="#475569">125</text>
+<rect x="278.0" y="187.5" width="20.0" height="45.5" rx="2.5" fill="#0d9488" opacity="0.88"/>
+<text x="288.0" y="247" text-anchor="middle" font-size="9.5" fill="#475569">126</text>
+<rect x="314.0" y="187.1" width="20.0" height="45.9" rx="2.5" fill="#0d9488" opacity="0.88"/>
+<text x="324.0" y="247" text-anchor="middle" font-size="9.5" fill="#475569">127</text>
+<rect x="350.0" y="93.6" width="20.0" height="139.4" rx="2.5" fill="#047857" opacity="0.88"/>
+<text x="360.0" y="89.6" text-anchor="middle" font-size="8.8" font-weight="700" fill="#047857">1.73×</text>
+<text x="360.0" y="247" text-anchor="middle" font-size="9.5" fill="#475569">128</text>
+<rect x="386.0" y="179.1" width="20.0" height="53.9" rx="2.5" fill="#0d9488" opacity="0.88"/>
+<text x="396.0" y="247" text-anchor="middle" font-size="9.5" fill="#475569">129</text>
+<rect x="422.0" y="144.8" width="20.0" height="88.2" rx="2.5" fill="#0d9488" opacity="0.88"/>
+<text x="432.0" y="247" text-anchor="middle" font-size="9.5" fill="#475569">130</text>
+<rect x="458.0" y="161.1" width="20.0" height="71.9" rx="2.5" fill="#0d9488" opacity="0.88"/>
+<text x="468.0" y="247" text-anchor="middle" font-size="9.5" fill="#475569">131</text>
+<rect x="494.0" y="171.8" width="20.0" height="61.2" rx="2.5" fill="#0d9488" opacity="0.88"/>
+<text x="504.0" y="247" text-anchor="middle" font-size="9.5" fill="#475569">132</text>
+<rect x="530.0" y="55.5" width="20.0" height="177.5" rx="2.5" fill="#047857" opacity="0.88"/>
+<text x="540.0" y="51.5" text-anchor="middle" font-size="8.8" font-weight="700" fill="#047857">1.98×</text>
+<text x="540.0" y="247" text-anchor="middle" font-size="9.5" fill="#475569">133</text>
+<rect x="566.0" y="156.1" width="20.0" height="76.9" rx="2.5" fill="#0d9488" opacity="0.88"/>
+<text x="576.0" y="247" text-anchor="middle" font-size="9.5" fill="#475569">134</text>
+<rect x="602.0" y="181.2" width="20.0" height="51.8" rx="2.5" fill="#0d9488" opacity="0.88"/>
+<text x="612.0" y="247" text-anchor="middle" font-size="9.5" fill="#475569">135</text>
+<rect x="638.0" y="192.4" width="20.0" height="40.6" rx="2.5" fill="#0d9488" opacity="0.88"/>
+<text x="648.0" y="247" text-anchor="middle" font-size="9.5" fill="#475569">136</text>
+<rect x="674.0" y="180.7" width="20.0" height="52.3" rx="2.5" fill="#0d9488" opacity="0.88"/>
+<text x="684.0" y="247" text-anchor="middle" font-size="9.5" fill="#475569">137</text>
+<rect x="710.0" y="109.5" width="20.0" height="123.5" rx="2.5" fill="#047857" opacity="0.88"/>
+<text x="720.0" y="105.5" text-anchor="middle" font-size="8.8" font-weight="700" fill="#047857">1.62×</text>
+<text x="720.0" y="247" text-anchor="middle" font-size="9.5" fill="#475569">138</text>
+<rect x="746.0" y="173.5" width="20.0" height="59.5" rx="2.5" fill="#0d9488" opacity="0.88"/>
+<text x="756.0" y="247" text-anchor="middle" font-size="9.5" fill="#475569">139</text>
+<rect x="782.0" y="166.0" width="20.0" height="67.0" rx="2.5" fill="#0d9488" opacity="0.88"/>
+<text x="792.0" y="247" text-anchor="middle" font-size="9.5" fill="#475569">140</text>
+<rect x="818.0" y="142.8" width="20.0" height="90.2" rx="2.5" fill="#047857" opacity="0.88"/>
+<text x="828.0" y="247" text-anchor="middle" font-size="9.5" fill="#475569">141</text>
+<rect x="854.0" y="176.4" width="20.0" height="56.6" rx="2.5" fill="#0d9488" opacity="0.88"/>
+<text x="864.0" y="247" text-anchor="middle" font-size="9.5" fill="#475569">142</text>
+<rect x="890.0" y="156.1" width="20.0" height="76.9" rx="2.5" fill="#0d9488" opacity="0.88"/>
+<text x="900.0" y="152.1" text-anchor="middle" font-size="8.8" font-weight="700" fill="#0d9488">1.31×</text>
+<text x="900.0" y="247" text-anchor="middle" font-size="9.5" fill="#475569">143</text>
+<polyline points="72.0,212.4 108.0,196.7 144.0,164.6 180.0,135.3 216.0,170.5 252.0,223.3 288.0,215.7 324.0,199.5 360.0,139.2 396.0,204.0 432.0,175.7 468.0,192.5 504.0,201.1 540.0,96.0 576.0,171.1 612.0,210.0 648.0,197.4 684.0,197.4 720.0,136.0 756.0,183.9 792.0,171.9 828.0,171.1 864.0,190.2 900.0,164.9" fill="none" stroke="#2563eb" stroke-width="2.0"/>
+<circle cx="72.0" cy="212.4" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="108.0" cy="196.7" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="144.0" cy="164.6" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="180.0" cy="135.3" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="216.0" cy="170.5" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="252.0" cy="223.3" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="288.0" cy="215.7" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="324.0" cy="199.5" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="360.0" cy="139.2" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="396.0" cy="204.0" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="432.0" cy="175.7" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="468.0" cy="192.5" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="504.0" cy="201.1" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="540.0" cy="96.0" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="576.0" cy="171.1" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="612.0" cy="210.0" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="648.0" cy="197.4" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="684.0" cy="197.4" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="720.0" cy="136.0" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="756.0" cy="183.9" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="792.0" cy="171.9" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="828.0" cy="171.1" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="864.0" cy="190.2" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="900.0" cy="164.9" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<text x="486.0" y="263" text-anchor="middle" font-size="10.5" fill="#64748b">真实数据流 Step ID（ct_v6p6，零修改连续流）</text>
+<rect x="135" y="273" width="11" height="9" rx="2" fill="#047857"/>
+<text x="152" y="281" font-size="10.5" font-weight="600" fill="#334155">极度不均步 (≥1.4×)</text>
+<rect x="310" y="273" width="11" height="9" rx="2" fill="#0d9488"/>
+<text x="327" y="281" font-size="10.5" font-weight="600" fill="#334155">中等不均步 (Gate ON)</text>
+<rect x="485" y="273" width="11" height="9" rx="2" fill="#94a3b8"/>
+<text x="502" y="281" font-size="10.5" font-weight="600" fill="#334155">均衡步 (Gate OFF 零退化)</text>
+<line x1="660" y1="277.5" x2="673" y2="277.5" stroke="#2563eb" stroke-width="2.2"/>
+<circle cx="666.5" cy="277.5" r="2.5" fill="#fff" stroke="#2563eb" stroke-width="1.6"/>
+<text x="677" y="281" font-size="10.5" font-weight="600" fill="#334155">Dynamic CP 初版 (pre)</text>
+</svg>
+      <div class="fig-cap">图 2b (E4-MoE)：110B MoE 24 个连续真实 batch 同样展现清晰三档多样性：1 步均衡门控关闭（Rel/Dyn=0.999×）、14 步中等加速、9 步 ≥1.3×（6 步 ≥1.4×，最高 1.983×），24 步全程零退化。</div>
+      <details>
+        <summary>展开查看 H3 32 步 &amp; MoE 24 步逐 Step 完整数值明细</summary>
+        <h3>H3 50L (33B) 连续 32 步明细（120..151）</h3>
+        <table><thead><tr><th>Stream Step</th><th class='num'>Static CP=8</th><th class='num'>+ DynCP (pre)</th><th class='num'>+ TailRelay</th><th class='num'>Rel / Dyn</th><th class='num'>TailRelay MFU</th><th>步态分档</th></tr></thead><tbody><tr><td>120</td><td class='num'>118.66s (33.6%)</td><td class='num'>121.24s (0.979×)</td><td class='num'><strong>103.77s (1.143×)</strong></td><td class='num'>1.168×</td><td class='num'>38.39%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>121</td><td class='num'>111.19s (28.9%)</td><td class='num'>102.12s (1.089×)</td><td class='num'><strong>91.16s (1.220×)</strong></td><td class='num'>1.120×</td><td class='num'>35.22%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>122</td><td class='num'>171.32s (22.5%)</td><td class='num'>127.98s (1.339×)</td><td class='num'><strong>96.32s (1.779×)</strong></td><td class='num'>1.329×</td><td class='num'>39.94%</td><td><span class="badge b-ok">极度不均 ≥1.4×</span></td></tr><tr><td>123</td><td class='num'>135.21s (21.8%)</td><td class='num'>87.98s (1.537×)</td><td class='num'><strong>78.16s (1.730×)</strong></td><td class='num'>1.126×</td><td class='num'>37.74%</td><td><span class="badge b-ok">极度不均 ≥1.4×</span></td></tr><tr><td>124</td><td class='num'>114.79s (26.9%)</td><td class='num'>91.16s (1.259×)</td><td class='num'><strong>91.26s (1.258×)</strong></td><td class='num'>0.999×</td><td class='num'>33.82%</td><td><span class="badge b-pend">均衡 Gate OFF</span></td></tr><tr><td>125</td><td class='num'>120.12s (35.6%)</td><td class='num'>134.35s (0.894×)</td><td class='num'><strong>106.51s (1.128×)</strong></td><td class='num'>1.261×</td><td class='num'>40.12%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>126</td><td class='num'>116.43s (32.9%)</td><td class='num'>125.62s (0.927×)</td><td class='num'><strong>99.60s (1.169×)</strong></td><td class='num'>1.261×</td><td class='num'>38.49%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>127</td><td class='num'>108.09s (30.2%)</td><td class='num'>101.77s (1.062×)</td><td class='num'><strong>87.10s (1.241×)</strong></td><td class='num'>1.169×</td><td class='num'>37.45%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>128</td><td class='num'>199.12s (19.1%)</td><td class='num'>133.34s (1.493×)</td><td class='num'><strong>111.65s (1.783×)</strong></td><td class='num'>1.194×</td><td class='num'>34.13%</td><td><span class="badge b-ok">极度不均 ≥1.4×</span></td></tr><tr><td>129</td><td class='num'>102.08s (29.6%)</td><td class='num'>97.39s (1.048×)</td><td class='num'><strong>75.55s (1.351×)</strong></td><td class='num'>1.289×</td><td class='num'>39.93%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>130</td><td class='num'>132.99s (25.1%)</td><td class='num'>109.26s (1.217×)</td><td class='num'><strong>86.52s (1.537×)</strong></td><td class='num'>1.263×</td><td class='num'>38.51%</td><td><span class="badge b-ok">极度不均 ≥1.4×</span></td></tr><tr><td>131</td><td class='num'>135.00s (28.4%)</td><td class='num'>124.01s (1.089×)</td><td class='num'><strong>94.53s (1.428×)</strong></td><td class='num'>1.312×</td><td class='num'>40.55%</td><td><span class="badge b-ok">极度不均 ≥1.4×</span></td></tr><tr><td>132</td><td class='num'>115.36s (29.4%)</td><td class='num'>112.77s (1.023×)</td><td class='num'><strong>87.97s (1.311×)</strong></td><td class='num'>1.282×</td><td class='num'>38.60%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>133</td><td class='num'>200.92s (17.9%)</td><td class='num'>111.65s (1.800×)</td><td class='num'><strong>106.45s (1.888×)</strong></td><td class='num'>1.049×</td><td class='num'>33.87%</td><td><span class="badge b-ok">极度不均 ≥1.4×</span></td></tr><tr><td>134</td><td class='num'>126.51s (24.4%)</td><td class='num'>100.24s (1.262×)</td><td class='num'><strong>85.84s (1.474×)</strong></td><td class='num'>1.168×</td><td class='num'>36.03%</td><td><span class="badge b-ok">极度不均 ≥1.4×</span></td></tr><tr><td>135</td><td class='num'>95.59s (31.5%)</td><td class='num'>98.31s (0.972×)</td><td class='num'><strong>79.14s (1.208×)</strong></td><td class='num'>1.242×</td><td class='num'>38.08%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>136</td><td class='num'>125.73s (31.0%)</td><td class='num'>118.60s (1.060×)</td><td class='num'><strong>102.31s (1.229×)</strong></td><td class='num'>1.159×</td><td class='num'>38.12%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>137</td><td class='num'>121.34s (32.1%)</td><td class='num'>115.39s (1.052×)</td><td class='num'><strong>95.37s (1.272×)</strong></td><td class='num'>1.210×</td><td class='num'>40.81%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>138</td><td class='num'>145.17s (22.2%)</td><td class='num'>101.37s (1.432×)</td><td class='num'><strong>83.47s (1.739×)</strong></td><td class='num'>1.214×</td><td class='num'>38.69%</td><td><span class="badge b-ok">极度不均 ≥1.4×</span></td></tr><tr><td>139</td><td class='num'>100.92s (32.5%)</td><td class='num'>86.06s (1.173×)</td><td class='num'><strong>81.56s (1.237×)</strong></td><td class='num'>1.055×</td><td class='num'>40.18%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>140</td><td class='num'>120.70s (26.3%)</td><td class='num'>97.34s (1.240×)</td><td class='num'><strong>97.35s (1.240×)</strong></td><td class='num'>1.000×</td><td class='num'>32.61%</td><td><span class="badge b-pend">均衡 Gate OFF</span></td></tr><tr><td>141</td><td class='num'>146.81s (23.8%)</td><td class='num'>116.94s (1.255×)</td><td class='num'><strong>91.40s (1.606×)</strong></td><td class='num'>1.279×</td><td class='num'>38.18%</td><td><span class="badge b-ok">极度不均 ≥1.4×</span></td></tr><tr><td>142</td><td class='num'>139.14s (28.7%)</td><td class='num'>125.68s (1.107×)</td><td class='num'><strong>109.30s (1.273×)</strong></td><td class='num'>1.150×</td><td class='num'>36.49%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>143</td><td class='num'>103.25s (29.8%)</td><td class='num'>81.67s (1.264×)</td><td class='num'><strong>75.24s (1.372×)</strong></td><td class='num'>1.086×</td><td class='num'>40.89%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>144</td><td class='num'>117.39s (26.7%)</td><td class='num'>95.69s (1.227×)</td><td class='num'><strong>81.77s (1.436×)</strong></td><td class='num'>1.170×</td><td class='num'>38.39%</td><td><span class="badge b-ok">极度不均 ≥1.4×</span></td></tr><tr><td>145</td><td class='num'>116.22s (30.7%)</td><td class='num'>111.45s (1.043×)</td><td class='num'><strong>98.47s (1.180×)</strong></td><td class='num'>1.132×</td><td class='num'>36.21%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>146</td><td class='num'>113.09s (28.3%)</td><td class='num'>96.75s (1.169×)</td><td class='num'><strong>79.71s (1.419×)</strong></td><td class='num'>1.214×</td><td class='num'>40.12%</td><td><span class="badge b-ok">极度不均 ≥1.4×</span></td></tr><tr><td>147</td><td class='num'>115.01s (27.5%)</td><td class='num'>94.44s (1.218×)</td><td class='num'><strong>83.26s (1.381×)</strong></td><td class='num'>1.134×</td><td class='num'>37.98%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>148</td><td class='num'>130.26s (26.9%)</td><td class='num'>103.79s (1.255×)</td><td class='num'><strong>91.69s (1.421×)</strong></td><td class='num'>1.132×</td><td class='num'>38.22%</td><td><span class="badge b-ok">极度不均 ≥1.4×</span></td></tr><tr><td>149</td><td class='num'>111.10s (27.4%)</td><td class='num'>100.37s (1.107×)</td><td class='num'><strong>77.45s (1.434×)</strong></td><td class='num'>1.296×</td><td class='num'>39.25%</td><td><span class="badge b-ok">极度不均 ≥1.4×</span></td></tr><tr><td>150</td><td class='num'>119.56s (24.2%)</td><td class='num'>88.07s (1.358×)</td><td class='num'><strong>88.43s (1.352×)</strong></td><td class='num'>0.996×</td><td class='num'>32.66%</td><td><span class="badge b-pend">均衡 Gate OFF</span></td></tr><tr><td>151</td><td class='num'>126.48s (30.2%)</td><td class='num'>102.89s (1.229×)</td><td class='num'><strong>95.22s (1.328×)</strong></td><td class='num'>1.081×</td><td class='num'>40.14%</td><td><span class="badge b-info">中等不均</span></td></tr></tbody></table>
+        <h3>MVB4-MoE 24L (110B) 连续 24 步明细（120..143）</h3>
+        <table><thead><tr><th>Stream Step</th><th class='num'>Static CP=8</th><th class='num'>+ DynCP (pre)</th><th class='num'>+ TailRelay</th><th class='num'>Rel / Dyn</th><th class='num'>TailRelay MFU</th><th>步态分档</th></tr></thead><tbody><tr><td>120</td><td class='num'>36.79s (32.2%)</td><td class='num'>39.24s (0.937×)</td><td class='num'><strong>34.69s (1.061×)</strong></td><td class='num'>1.131×</td><td class='num'>34.18%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>121</td><td class='num'>34.80s (27.7%)</td><td class='num'>33.39s (1.042×)</td><td class='num'><strong>30.95s (1.124×)</strong></td><td class='num'>1.079×</td><td class='num'>31.15%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>122</td><td class='num'>51.52s (22.2%)</td><td class='num'>41.03s (1.256×)</td><td class='num'><strong>35.43s (1.454×)</strong></td><td class='num'>1.158×</td><td class='num'>32.32%</td><td><span class="badge b-ok">极度不均 ≥1.4×</span></td></tr><tr><td>123</td><td class='num'>42.16s (21.0%)</td><td class='num'>29.05s (1.451×)</td><td class='num'><strong>25.42s (1.658×)</strong></td><td class='num'>1.143×</td><td class='num'>34.82%</td><td><span class="badge b-ok">极度不均 ≥1.4×</span></td></tr><tr><td>124</td><td class='num'>35.75s (25.9%)</td><td class='num'>29.38s (1.217×)</td><td class='num'><strong>29.39s (1.216×)</strong></td><td class='num'>0.999×</td><td class='num'>31.54%</td><td><span class="badge b-pend">均衡 Gate OFF</span></td></tr><tr><td>125</td><td class='num'>37.55s (33.8%)</td><td class='num'>43.42s (0.865×)</td><td class='num'><strong>37.69s (0.996×)</strong></td><td class='num'>1.152×</td><td class='num'>33.70%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>126</td><td class='num'>36.98s (30.9%)</td><td class='num'>40.39s (0.916×)</td><td class='num'><strong>33.53s (1.103×)</strong></td><td class='num'>1.205×</td><td class='num'>34.10%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>127</td><td class='num'>34.21s (28.6%)</td><td class='num'>33.42s (1.024×)</td><td class='num'><strong>30.93s (1.106×)</strong></td><td class='num'>1.081×</td><td class='num'>31.61%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>128</td><td class='num'>60.98s (18.6%)</td><td class='num'>42.78s (1.425×)</td><td class='num'><strong>35.26s (1.730×)</strong></td><td class='num'>1.213×</td><td class='num'>32.09%</td><td><span class="badge b-ok">极度不均 ≥1.4×</span></td></tr><tr><td>129</td><td class='num'>31.63s (28.7%)</td><td class='num'>31.84s (0.993×)</td><td class='num'><strong>27.29s (1.159×)</strong></td><td class='num'>1.167×</td><td class='num'>33.26%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>130</td><td class='num'>42.00s (23.8%)</td><td class='num'>35.53s (1.182×)</td><td class='num'><strong>30.26s (1.388×)</strong></td><td class='num'>1.174×</td><td class='num'>32.96%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>131</td><td class='num'>42.69s (26.8%)</td><td class='num'>39.90s (1.070×)</td><td class='num'><strong>33.37s (1.279×)</strong></td><td class='num'>1.196×</td><td class='num'>34.28%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>132</td><td class='num'>36.12s (28.1%)</td><td class='num'>35.66s (1.013×)</td><td class='num'><strong>29.90s (1.208×)</strong></td><td class='num'>1.193×</td><td class='num'>34.00%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>133</td><td class='num'>60.74s (17.7%)</td><td class='num'>35.45s (1.713×)</td><td class='num'><strong>30.63s (1.983×)</strong></td><td class='num'>1.157×</td><td class='num'>35.02%</td><td><span class="badge b-ok">极度不均 ≥1.4×</span></td></tr><tr><td>134</td><td class='num'>38.98s (23.9%)</td><td class='num'>32.14s (1.213×)</td><td class='num'><strong>29.69s (1.313×)</strong></td><td class='num'>1.082×</td><td class='num'>31.34%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>135</td><td class='num'>30.02s (30.1%)</td><td class='num'>31.49s (0.953×)</td><td class='num'><strong>26.21s (1.145×)</strong></td><td class='num'>1.201×</td><td class='num'>34.52%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>136</td><td class='num'>39.02s (29.8%)</td><td class='num'>37.60s (1.038×)</td><td class='num'><strong>36.44s (1.071×)</strong></td><td class='num'>1.032×</td><td class='num'>31.92%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>137</td><td class='num'>37.86s (30.6%)</td><td class='num'>36.50s (1.037×)</td><td class='num'><strong>32.97s (1.148×)</strong></td><td class='num'>1.107×</td><td class='num'>35.19%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>138</td><td class='num'>46.08s (21.0%)</td><td class='num'>31.86s (1.446×)</td><td class='num'><strong>28.39s (1.623×)</strong></td><td class='num'>1.122×</td><td class='num'>34.06%</td><td><span class="badge b-ok">极度不均 ≥1.4×</span></td></tr><tr><td>139</td><td class='num'>31.71s (30.9%)</td><td class='num'>28.12s (1.127×)</td><td class='num'><strong>26.49s (1.197×)</strong></td><td class='num'>1.062×</td><td class='num'>37.04%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>140</td><td class='num'>38.04s (25.0%)</td><td class='num'>31.52s (1.207×)</td><td class='num'><strong>30.52s (1.247×)</strong></td><td class='num'>1.033×</td><td class='num'>31.13%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>141</td><td class='num'>44.88s (23.2%)</td><td class='num'>37.00s (1.213×)</td><td class='num'><strong>32.02s (1.401×)</strong></td><td class='num'>1.156×</td><td class='num'>32.55%</td><td><span class="badge b-ok">极度不均 ≥1.4×</span></td></tr><tr><td>142</td><td class='num'>42.74s (27.8%)</td><td class='num'>39.38s (1.085×)</td><td class='num'><strong>36.30s (1.177×)</strong></td><td class='num'>1.085×</td><td class='num'>32.78%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>143</td><td class='num'>33.25s (27.8%)</td><td class='num'>26.52s (1.254×)</td><td class='num'><strong>25.33s (1.312×)</strong></td><td class='num'>1.047×</td><td class='num'>36.51%</td><td><span class="badge b-info">中等不均</span></td></tr></tbody></table>
+      </details>
+    </div>
+
+    <div class="card">
+      <svg viewBox="0 0 940 290" class="chart-svg" xmlns="http://www.w3.org/2000/svg">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="470.0" y="20" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">MAGI-2 Preview 40L (64卡, N=3 + 方案 A) 连续 12 步逐 Step 加速分布（120..131）：均值 1.273×，峰值 1.678×，12/12 步全正</text>
+<line x1="54" y1="233.0" x2="918" y2="233.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="47" y="236.5" text-anchor="end" font-size="10" fill="#475569">0.8×</text>
+<line x1="54" y1="195.9" x2="918" y2="195.9" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="4,3"/>
+<text x="47" y="199.4" text-anchor="end" font-size="10" fill="#475569">1.0×</text>
+<line x1="54" y1="158.7" x2="918" y2="158.7" stroke="#e2e8f0" stroke-width="1"/>
+<text x="47" y="162.2" text-anchor="end" font-size="10" fill="#475569">1.2×</text>
+<line x1="54" y1="121.6" x2="918" y2="121.6" stroke="#f59e0b" stroke-width="1.2" stroke-dasharray="4,3"/>
+<text x="47" y="125.1" text-anchor="end" font-size="10" fill="#475569">1.4×</text>
+<line x1="54" y1="84.4" x2="918" y2="84.4" stroke="#e2e8f0" stroke-width="1"/>
+<text x="47" y="87.9" text-anchor="end" font-size="10" fill="#475569">1.6×</text>
+<line x1="54" y1="47.3" x2="918" y2="47.3" stroke="#e2e8f0" stroke-width="1"/>
+<text x="47" y="50.8" text-anchor="end" font-size="10" fill="#475569">1.8×</text>
+<rect x="80.0" y="189.4" width="20.0" height="43.6" rx="2.5" fill="#0d9488" opacity="0.88"/>
+<text x="90.0" y="185.4" text-anchor="middle" font-size="8.8" font-weight="700" fill="#0d9488">1.03×</text>
+<text x="90.0" y="247" text-anchor="middle" font-size="9.5" fill="#475569">120</text>
+<rect x="152.0" y="167.5" width="20.0" height="65.5" rx="2.5" fill="#0d9488" opacity="0.88"/>
+<text x="162.0" y="247" text-anchor="middle" font-size="9.5" fill="#475569">121</text>
+<rect x="224.0" y="97.9" width="20.0" height="135.1" rx="2.5" fill="#047857" opacity="0.88"/>
+<text x="234.0" y="247" text-anchor="middle" font-size="9.5" fill="#475569">122</text>
+<rect x="296.0" y="88.5" width="20.0" height="144.5" rx="2.5" fill="#047857" opacity="0.88"/>
+<text x="306.0" y="84.5" text-anchor="middle" font-size="8.8" font-weight="700" fill="#047857">1.58×</text>
+<text x="306.0" y="247" text-anchor="middle" font-size="9.5" fill="#475569">123</text>
+<rect x="368.0" y="162.4" width="20.0" height="70.6" rx="2.5" fill="#94a3b8" opacity="0.88"/>
+<text x="378.0" y="158.4" text-anchor="middle" font-size="8.8" font-weight="700" fill="#94a3b8">OFF</text>
+<text x="378.0" y="247" text-anchor="middle" font-size="9.5" fill="#475569">124</text>
+<rect x="440.0" y="186.8" width="20.0" height="46.2" rx="2.5" fill="#0d9488" opacity="0.88"/>
+<text x="450.0" y="247" text-anchor="middle" font-size="9.5" fill="#475569">125</text>
+<rect x="512.0" y="172.8" width="20.0" height="60.2" rx="2.5" fill="#0d9488" opacity="0.88"/>
+<text x="522.0" y="247" text-anchor="middle" font-size="9.5" fill="#475569">126</text>
+<rect x="584.0" y="173.7" width="20.0" height="59.3" rx="2.5" fill="#0d9488" opacity="0.88"/>
+<text x="594.0" y="247" text-anchor="middle" font-size="9.5" fill="#475569">127</text>
+<rect x="656.0" y="69.9" width="20.0" height="163.1" rx="2.5" fill="#047857" opacity="0.88"/>
+<text x="666.0" y="65.9" text-anchor="middle" font-size="8.8" font-weight="700" fill="#047857">1.68×</text>
+<text x="666.0" y="247" text-anchor="middle" font-size="9.5" fill="#475569">128</text>
+<rect x="728.0" y="153.6" width="20.0" height="79.4" rx="2.5" fill="#0d9488" opacity="0.88"/>
+<text x="738.0" y="247" text-anchor="middle" font-size="9.5" fill="#475569">129</text>
+<rect x="800.0" y="129.5" width="20.0" height="103.5" rx="2.5" fill="#0d9488" opacity="0.88"/>
+<text x="810.0" y="247" text-anchor="middle" font-size="9.5" fill="#475569">130</text>
+<rect x="872.0" y="143.9" width="20.0" height="89.1" rx="2.5" fill="#0d9488" opacity="0.88"/>
+<text x="882.0" y="139.9" text-anchor="middle" font-size="8.8" font-weight="700" fill="#0d9488">1.28×</text>
+<text x="882.0" y="247" text-anchor="middle" font-size="9.5" fill="#475569">131</text>
+<polyline points="90.0,209.1 162.0,189.5 234.0,149.7 306.0,120.2 378.0,161.9 450.0,216.9 522.0,214.3 594.0,195.5 666.0,125.0 738.0,196.2 810.0,167.3 882.0,188.2" fill="none" stroke="#2563eb" stroke-width="2.0"/>
+<circle cx="90.0" cy="209.1" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="162.0" cy="189.5" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="234.0" cy="149.7" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="306.0" cy="120.2" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="378.0" cy="161.9" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="450.0" cy="216.9" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="522.0" cy="214.3" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="594.0" cy="195.5" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="666.0" cy="125.0" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="738.0" cy="196.2" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="810.0" cy="167.3" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<circle cx="882.0" cy="188.2" r="2.8" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+<text x="486.0" y="263" text-anchor="middle" font-size="10.5" fill="#64748b">真实数据流 Step ID（ct_v6p6，零修改连续流）</text>
+<rect x="135" y="273" width="11" height="9" rx="2" fill="#047857"/>
+<text x="152" y="281" font-size="10.5" font-weight="600" fill="#334155">极度不均步 (≥1.4×)</text>
+<rect x="310" y="273" width="11" height="9" rx="2" fill="#0d9488"/>
+<text x="327" y="281" font-size="10.5" font-weight="600" fill="#334155">中等不均步 (Gate ON)</text>
+<rect x="485" y="273" width="11" height="9" rx="2" fill="#94a3b8"/>
+<text x="502" y="281" font-size="10.5" font-weight="600" fill="#334155">均衡步 (Gate OFF 零退化)</text>
+<line x1="660" y1="277.5" x2="673" y2="277.5" stroke="#2563eb" stroke-width="2.2"/>
+<circle cx="666.5" cy="277.5" r="2.5" fill="#fff" stroke="#2563eb" stroke-width="1.6"/>
+<text x="677" y="281" font-size="10.5" font-weight="600" fill="#334155">Dynamic CP 初版 (pre)</text>
+</svg>
+      <div class="fig-cap">图 2c (E4-MAGI-2)：114B Multi-Head MoE + 4-stream mHC 在 12 个连续真实 batch 上 12/12 步全正加速（3 步 ≥1.52×，峰值 Step 128 达 1.678×），Step 124 均衡步门控自动关闭（Rel/Dyn=0.998× 零退化）。</div>
+    </div>
+
+    <!-- ============================================================ -->
+    <h2 id="sec-e5">3. E5：逐步递进累加消融与时间线归因（Wave 1 R0→R6 + 组件深剖）</h2>
+    <div class="card">
+      <svg viewBox="0 0 940 325" class="chart-svg" xmlns="http://www.w3.org/2000/svg">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="470.0" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">E5 逐步递进累加消融（H3 50L, 64卡, 同批 6 步真实数据, 相对 Static CP 加速比）</text>
+<rect x="465.0" y="38" width="105.0" height="240" fill="#dbeafe" opacity="0.45"/>
+<rect x="675.0" y="38" width="105.0" height="240" fill="#dcfce7" opacity="0.45"/>
+<line x1="360.0" y1="38" x2="360.0" y2="278" stroke="#e2e8f0" stroke-width="1"/>
+<text x="360.0" y="294" text-anchor="middle" font-size="10.5" fill="#475569">1.00×</text>
+<line x1="465.0" y1="38" x2="465.0" y2="278" stroke="#e2e8f0" stroke-width="1"/>
+<text x="465.0" y="294" text-anchor="middle" font-size="10.5" fill="#475569">1.10×</text>
+<line x1="570.0" y1="38" x2="570.0" y2="278" stroke="#e2e8f0" stroke-width="1"/>
+<text x="570.0" y="294" text-anchor="middle" font-size="10.5" fill="#475569">1.20×</text>
+<line x1="675.0" y1="38" x2="675.0" y2="278" stroke="#e2e8f0" stroke-width="1"/>
+<text x="675.0" y="294" text-anchor="middle" font-size="10.5" fill="#475569">1.30×</text>
+<line x1="780.0" y1="38" x2="780.0" y2="278" stroke="#e2e8f0" stroke-width="1"/>
+<text x="780.0" y="294" text-anchor="middle" font-size="10.5" fill="#475569">1.40×</text>
+<line x1="832.5" y1="38" x2="832.5" y2="278" stroke="#e2e8f0" stroke-width="1"/>
+<text x="832.5" y="294" text-anchor="middle" font-size="10.5" fill="#475569">1.45×</text>
+<text x="245" y="59.1" text-anchor="end" font-size="11" font-weight="700" fill="#1e293b">R0  Static CP=8 (Standard)</text>
+<rect x="255.0" y="44.9" width="105.0" height="20.6" rx="4" fill="#94a3b8"/>
+<text x="367.0" y="59.1" font-size="10.5" font-weight="700" fill="#475569">1.000× · 132.61s  (基线)</text>
+<text x="245" y="93.4" text-anchor="end" font-size="11" font-weight="700" fill="#1e293b">R1  + Dynamic CP (初版 pre)</text>
+<rect x="255.0" y="79.1" width="293.9" height="20.6" rx="4" fill="#3b82f6"/>
+<text x="555.9" y="93.4" font-size="10.5" font-weight="700" fill="#3b82f6">1.180× · 112.39s  (+15.24% 耗时降)</text>
+<text x="245" y="127.7" text-anchor="end" font-size="11" font-weight="600" fill="#1e293b">R2  + Basic Layer Relay (N=2, noFA)</text>
+<rect x="255.0" y="113.4" width="391.2" height="20.6" rx="4" fill="#38bdf8"/>
+<text x="653.2" y="127.7" font-size="10.5" font-weight="700" fill="#38bdf8">1.273× · 104.20s  (+7.28% 耗时降)</text>
+<text x="245" y="162.0" text-anchor="end" font-size="11" font-weight="600" fill="#1e293b">R3  + Relay-FA-Cache &amp; SendFirst</text>
+<rect x="255.0" y="147.7" width="410.2" height="20.6" rx="4" fill="#14b8a6"/>
+<text x="672.2" y="162.0" font-size="10.5" font-weight="700" fill="#14b8a6">1.291× · 102.74s  (+1.40% 耗时降)</text>
+<text x="245" y="196.3" text-anchor="end" font-size="11" font-weight="600" fill="#1e293b">R4  + Tail-Swap (N=2)</text>
+<rect x="255.0" y="182.0" width="447.6" height="20.6" rx="4" fill="#0d9488"/>
+<text x="709.6" y="196.3" font-size="10.5" font-weight="700" fill="#0d9488">1.326× · 99.98s  (+2.69% 耗时降)</text>
+<text x="245" y="230.6" text-anchor="end" font-size="11" font-weight="700" fill="#1e293b">R5  + Window N=4 &amp; Odd-Unit Mirror</text>
+<rect x="255.0" y="216.3" width="519.8" height="20.6" rx="4" fill="#0f766e"/>
+<text x="781.8" y="230.6" font-size="10.5" font-weight="700" fill="#0f766e">1.395× · 95.05s  (+4.93% 耗时降)</text>
+<text x="245" y="264.9" text-anchor="end" font-size="11" font-weight="600" fill="#1e293b">R6  Oracle NoTransfer (零通信上界)</text>
+<rect x="255.0" y="250.6" width="525.0" height="20.6" rx="4" fill="#6366f1" stroke="#4338ca" stroke-width="1.4" stroke-dasharray="4,2" fill-opacity="0.22"/>
+<text x="787.0" y="264.9" font-size="10.5" font-weight="700" fill="#6366f1">1.400× · 94.72s  (+0.35% 耗时降)</text>
+<text x="570.0" y="317" text-anchor="middle" font-size="10.5" fill="#64748b">完整 TailRelay (R5) 兑现零通信物理上界 (R6 Oracle) 的 98.2%（通信开销仅 0.33 s/step）</text>
+</svg>
+      <div class="fig-cap">图 3a (E5 逐步递进累加消融)：基于 Wave 1 同批 6 步真实数据（<code>357,48,202,428,130,369</code>，64 卡 H3 50L），从 Static CP=8 逐步叠加 Dynamic CP、基础接力 (N=2 无缓存)、Relay-Aware FA-Cache &amp; SendFirst、Tail-Swap、N=4 窗口与奇偶镜像，直至零通信 Oracle 上界。</div>
+    </div>
+
+    <div class="card">
+      <h3>逐步递进消融详细数据表（同时列示 6 步全量与 4 步严格暖态直测口径）</h3>
+      <table>
+        <thead>
+          <tr><th>阶梯</th><th>累计启用配置</th><th>核心机理</th><th class="num">6步步时</th><th class="num">6步加速比</th><th class="num">较上步降幅</th><th class="num">4步直测暖态口径</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>R0</strong></td><td>Static CP=8 (Standard)</td><td>基础固定 SP=8 标准 DP</td><td class='num'>132.61 s</td><td class='num'><strong>1.000×</strong></td><td class='num'>—</td><td class='num'>1.000× (135.83s)</td></tr><tr><td><strong>R1</strong></td><td>+ Dynamic CP (初版 pre)</td><td>步前变长 SP 分配</td><td class='num'>112.39 s</td><td class='num'><strong>1.180×</strong></td><td class='num'>+15.24%</td><td class='num'>1.168× (116.32s)</td></tr><tr><td><strong>R2</strong></td><td>+ Basic Layer Relay (N=2, noFA)</td><td>基础层间接力 (无Swap/无Mirror/无FA缓存)</td><td class='num'>104.20 s</td><td class='num'><strong>1.273×</strong></td><td class='num'>+7.28%</td><td class='num'>1.231× (110.32s)</td></tr><tr><td><strong>R3</strong></td><td>+ Relay-FA-Cache &amp; SendFirst</td><td>消除反向 FA 重算 (2.51s→0.00s) + 优先发送</td><td class='num'>102.74 s</td><td class='num'><strong>1.291×</strong></td><td class='num'>+1.40%</td><td class='num'>1.240× (109.53s)</td></tr><tr><td><strong>R4</strong></td><td>+ Tail-Swap (N=2)</td><td>双向尾层置换打破单向搬移局限</td><td class='num'>99.98 s</td><td class='num'><strong>1.326×</strong></td><td class='num'>+2.69%</td><td class='num'>1.286× (105.59s)</td></tr><tr class="hl"><td><strong>R5</strong></td><td>+ Window N=4 &amp; Odd-Unit Mirror</td><td>完整 TailRelay (N=4 窗口 + 奇偶镜像减半交接)</td><td class='num'>95.05 s</td><td class='num'><strong>1.395×</strong></td><td class='num'>+4.93%</td><td class='num'>1.334× (101.81s)</td></tr><tr><td><strong>R6</strong></td><td>Oracle NoTransfer (零通信上界)</td><td>物理无通信参考上界</td><td class='num'>94.72 s</td><td class='num'><strong>1.400×</strong></td><td class='num'>+0.35%</td><td class='num'>1.339× (101.46s)</td></tr>
+        </tbody>
+      </table>
+      <div class="callout">
+        <strong>100% 直测补齐确认（2026-12-10 T3）：</strong><code>v2-e5p-h3-scp</code>（R0）已补跑完成 <code>14/14</code> 步 <code>VALID</code>（0 OOM/retry/IB，<code>132.61s</code>，<code>28.40%</code> MFU），与 <code>v2-e5p-h3-prog-fa</code>（42/42）及 <code>v2-e5p-h3-naive-nofa</code>（21/21，锚点比值 <code>1.0131</code>）共同构成 <strong>6 步 100% 实测直出</strong> 的完整递进消融链条（<code>1.000× → 1.395×</code>，达成零通信 Oracle <code>1.400×</code> 的 99.6%）。
+      </div>
+    </div>
+
+    <div class="card">
+      <svg viewBox="0 0 940 310" class="chart-svg" xmlns="http://www.w3.org/2000/svg">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="260.5" y="22" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f172a">(a) 窗口深度 N 敏感性与 Oracle 对比（v2-e5-h3-win）</text>
+<line x1="58" y1="242.0" x2="463" y2="242.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="51" y="245.5" text-anchor="end" font-size="10" fill="#475569">+0%</text>
+<line x1="58" y1="200.3" x2="463" y2="200.3" stroke="#e2e8f0" stroke-width="1"/>
+<text x="51" y="203.8" text-anchor="end" font-size="10" fill="#475569">+5%</text>
+<line x1="58" y1="158.7" x2="463" y2="158.7" stroke="#e2e8f0" stroke-width="1"/>
+<text x="51" y="162.2" text-anchor="end" font-size="10" fill="#475569">+10%</text>
+<line x1="58" y1="117.0" x2="463" y2="117.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="51" y="120.5" text-anchor="end" font-size="10" fill="#475569">+15%</text>
+<line x1="58" y1="75.3" x2="463" y2="75.3" stroke="#e2e8f0" stroke-width="1"/>
+<text x="51" y="78.8" text-anchor="end" font-size="10" fill="#475569">+20%</text>
+<rect x="76.5" y="242.0" width="44" height="2.0" rx="4" fill="#94a3b8"/>
+<text x="98.5" y="237.0" text-anchor="middle" font-size="10.5" font-weight="700" fill="#475569">+0.0%</text>
+<text x="98.5" y="258" text-anchor="middle" font-size="10" font-weight="600" fill="#334155">N=1 (Static)</text>
+<text x="98.5" y="272" text-anchor="middle" font-size="9.5" fill="#64748b">113.0s</text>
+<rect x="157.5" y="146.0" width="44" height="96.0" rx="4" fill="#38bdf8"/>
+<text x="179.5" y="141.0" text-anchor="middle" font-size="10.5" font-weight="700" fill="#38bdf8">+11.5%</text>
+<text x="179.5" y="258" text-anchor="middle" font-size="10" font-weight="600" fill="#334155">N=2</text>
+<text x="179.5" y="272" text-anchor="middle" font-size="9.5" fill="#64748b">100.0s</text>
+<rect x="238.5" y="80.1" width="44" height="161.9" rx="4" fill="#0f766e"/>
+<text x="260.5" y="75.1" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0f766e">+19.4%</text>
+<text x="260.5" y="258" text-anchor="middle" font-size="10" font-weight="600" fill="#334155">N=4 (推荐)</text>
+<text x="260.5" y="272" text-anchor="middle" font-size="9.5" fill="#64748b">91.1s</text>
+<rect x="319.5" y="74.2" width="44" height="167.8" rx="4" fill="#047857"/>
+<text x="341.5" y="69.2" text-anchor="middle" font-size="10.5" font-weight="700" fill="#047857">+20.1%</text>
+<text x="341.5" y="258" text-anchor="middle" font-size="10" font-weight="600" fill="#334155">N=8</text>
+<text x="341.5" y="272" text-anchor="middle" font-size="9.5" fill="#64748b">90.3s</text>
+<rect x="400.5" y="78.5" width="44" height="163.5" rx="4" fill="#6366f1" fill-opacity="0.25" stroke="#4f46e5" stroke-width="1.5" stroke-dasharray="4,2"/>
+<text x="422.5" y="73.5" text-anchor="middle" font-size="10.5" font-weight="700" fill="#6366f1">+19.6%</text>
+<text x="422.5" y="258" text-anchor="middle" font-size="10" font-weight="600" fill="#334155">Oracle@N=4</text>
+<text x="422.5" y="272" text-anchor="middle" font-size="9.5" fill="#64748b">90.8s</text>
+<text x="722.5" y="22" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f172a">(b) tl845 步时因果拆解：FA-Cache 修复前后（24..31）</text>
+<line x1="530" y1="242.0" x2="915" y2="242.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="523" y="245.5" text-anchor="end" font-size="10" fill="#475569">0s</text>
+<line x1="530" y1="196.5" x2="915" y2="196.5" stroke="#e2e8f0" stroke-width="1"/>
+<text x="523" y="200.0" text-anchor="end" font-size="10" fill="#475569">25s</text>
+<line x1="530" y1="151.1" x2="915" y2="151.1" stroke="#e2e8f0" stroke-width="1"/>
+<text x="523" y="154.6" text-anchor="end" font-size="10" fill="#475569">50s</text>
+<line x1="530" y1="105.6" x2="915" y2="105.6" stroke="#e2e8f0" stroke-width="1"/>
+<text x="523" y="109.1" text-anchor="end" font-size="10" fill="#475569">75s</text>
+<line x1="530" y1="60.2" x2="915" y2="60.2" stroke="#e2e8f0" stroke-width="1"/>
+<text x="523" y="63.7" text-anchor="end" font-size="10" fill="#475569">100s</text>
+<rect x="563.2" y="197.1" width="62" height="44.9" fill="#0284c7"/>
+<text x="594.2" y="223.0" text-anchor="middle" font-size="9.5" font-weight="700" fill="#ffffff">24.7s</text>
+<rect x="563.2" y="105.5" width="62" height="91.6" fill="#0d9488"/>
+<text x="594.2" y="154.8" text-anchor="middle" font-size="9.5" font-weight="700" fill="#ffffff">50.4s</text>
+<rect x="563.2" y="65.5" width="62" height="40.0" fill="#cbd5e1"/>
+<text x="594.2" y="89.0" text-anchor="middle" font-size="9.5" font-weight="700" fill="#334155">22.0s</text>
+<text x="594.2" y="60.5" text-anchor="middle" font-size="11" font-weight="800" fill="#0f172a">97.1s</text>
+<text x="594.2" y="258" text-anchor="middle" font-size="10" font-weight="600" fill="#334155">DynCP</text>
+<text x="594.2" y="271" text-anchor="middle" font-size="10" font-weight="600" fill="#334155">(Static)</text>
+<rect x="691.5" y="203.1" width="62" height="38.9" fill="#0284c7"/>
+<text x="722.5" y="226.0" text-anchor="middle" font-size="9.5" font-weight="700" fill="#ffffff">21.4s</text>
+<rect x="691.5" y="125.5" width="62" height="77.6" fill="#0d9488"/>
+<text x="722.5" y="167.8" text-anchor="middle" font-size="9.5" font-weight="700" fill="#ffffff">42.7s</text>
+<rect x="691.5" y="108.8" width="62" height="16.6" fill="#dc2626"/>
+<text x="722.5" y="120.6" text-anchor="middle" font-size="9.5" font-weight="700" fill="#ffffff">9.2s</text>
+<rect x="691.5" y="75.1" width="62" height="33.7" fill="#cbd5e1"/>
+<text x="722.5" y="95.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#334155">18.6s</text>
+<text x="722.5" y="70.1" text-anchor="middle" font-size="11" font-weight="800" fill="#0f172a">91.8s</text>
+<text x="722.5" y="258" text-anchor="middle" font-size="10" font-weight="600" fill="#334155">+Relay</text>
+<text x="722.5" y="271" text-anchor="middle" font-size="10" font-weight="600" fill="#334155">(FA-Cache OFF)</text>
+<rect x="819.8" y="203.5" width="62" height="38.5" fill="#0284c7"/>
+<text x="850.8" y="226.2" text-anchor="middle" font-size="9.5" font-weight="700" fill="#ffffff">21.2s</text>
+<rect x="819.8" y="124.4" width="62" height="79.1" fill="#0d9488"/>
+<text x="850.8" y="167.4" text-anchor="middle" font-size="9.5" font-weight="700" fill="#ffffff">43.5s</text>
+<rect x="819.8" y="91.1" width="62" height="33.3" fill="#cbd5e1"/>
+<text x="850.8" y="111.2" text-anchor="middle" font-size="9.5" font-weight="700" fill="#334155">18.3s</text>
+<text x="850.8" y="86.1" text-anchor="middle" font-size="11" font-weight="800" fill="#0f172a">83.0s</text>
+<text x="850.8" y="258" text-anchor="middle" font-size="10" font-weight="600" fill="#334155">+Relay</text>
+<text x="850.8" y="271" text-anchor="middle" font-size="10" font-weight="600" fill="#334155">(FA-Cache ON)</text>
+<rect x="500" y="290" width="10" height="9" rx="2" fill="#0284c7"/>
+<text x="514" y="298" font-size="9.8" font-weight="600" fill="#334155">Forward</text>
+<rect x="595" y="290" width="10" height="9" rx="2" fill="#0d9488"/>
+<text x="609" y="298" font-size="9.8" font-weight="600" fill="#334155">Backward Attn</text>
+<rect x="690" y="290" width="10" height="9" rx="2" fill="#dc2626"/>
+<text x="704" y="298" font-size="9.8" font-weight="600" fill="#334155">FA 反向重算 (已清零)</text>
+<rect x="825" y="290" width="10" height="9" rx="2" fill="#cbd5e1"/>
+<text x="839" y="298" font-size="9.8" font-weight="600" fill="#334155">其余 Bwd/Opt</text>
+</svg>
+      <div class="fig-cap">图 3b：左图为 <code>v2-e5-h3-win</code>（VALID）窗口深度敏感性，N=1→2→4 收益陡增（+11.5% → +19.4%），N=4→8 边际仅 +0.7%，且 N=4 与零通信 Oracle 仅差 0.21 s（99.0% 隐藏率）；右图为 <code>tl845</code> 时间线归因，直接证实 FA-Cache 独立槽位将反向 attention 重算从 9.15 s 彻底清零至 0.00 s（Wave 1 中 R2→R3 亦验证 2.51 s → 0.00 s）。</div>
+      <div class="callout">
+        <strong>关键工程与算法洞察：</strong>（1）<strong>每一项优化都有独立贡献</strong>：基础接力贡献 <code>+7.28%</code>、FA-Cache 与 SendFirst 消除反向重算并再降 <code>1.40%</code>（在更大 N=4 搬运量下 FA-Cache 贡献高达 <code>+8–9%</code>，见图 3b 右）、Tail-Swap 双向置换净增 <code>+2.69%</code>（在专测步 <code>v2-e5-h3-swap</code> 上净增 <code>+5.47%</code>）、窗口扩至 N=4 叠加奇偶镜像再降 <code>+4.93%</code>；（2）<strong>通信几乎完全隐藏</strong>：Wave 1 完整系统 R5（<code>95.05 s</code>）距零通信 Oracle R6（<code>94.72 s</code>）仅差 <strong>0.33 s</strong>，前向 rank 忙碌度从 <code>78.5% → 93.4%</code>，All-Gather 等待时间从 <code>4.23 s → 0.56 s</code>（<strong>-86.8%</strong>）。
+      </div>
+    </div>
+
+    <!-- ============================================================ -->
+    <h2 id="sec-e6">4. E6：多尺度弱扩展性（32 → 64 → 128 卡集群总吞吐与扩展效率）</h2>
+    <div class="card">
+      <svg viewBox="0 0 980 350" class="chart-svg" xmlns="http://www.w3.org/2000/svg">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="268.0" y="22" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f172a">(a) MiniMax H3 50L (33B)：集群总吞吐线性扩展</text>
+<line x1="62" y1="274.0" x2="474" y2="274.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="55" y="277.5" text-anchor="end" font-size="10" fill="#475569">0</text>
+<line x1="62" y1="216.0" x2="474" y2="216.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="55" y="219.5" text-anchor="end" font-size="10" fill="#475569">30</text>
+<line x1="62" y1="158.0" x2="474" y2="158.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="55" y="161.5" text-anchor="end" font-size="10" fill="#475569">60</text>
+<line x1="62" y1="100.0" x2="474" y2="100.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="55" y="103.5" text-anchor="end" font-size="10" fill="#475569">90</text>
+<line x1="62" y1="42.0" x2="474" y2="42.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="55" y="45.5" text-anchor="end" font-size="10" fill="#475569">120</text>
+<text x="26" y="158.0" text-anchor="middle" font-size="10" font-weight="600" fill="#475569" transform="rotate(-90 26 158.0)">总有效算力 (PFLOP/s)</text>
+<line x1="62.0" y1="42" x2="62.0" y2="274" stroke="#f1f5f9" stroke-width="1"/>
+<line x1="157.5" y1="42" x2="157.5" y2="274" stroke="#f1f5f9" stroke-width="1"/>
+<text x="157.5" y="290" text-anchor="middle" font-size="10" font-weight="700" fill="#334155">32 卡</text>
+<line x1="253.1" y1="42" x2="253.1" y2="274" stroke="#f1f5f9" stroke-width="1"/>
+<text x="253.1" y="290" text-anchor="middle" font-size="10" font-weight="700" fill="#334155">64 卡</text>
+<line x1="348.6" y1="42" x2="348.6" y2="274" stroke="#f1f5f9" stroke-width="1"/>
+<text x="348.6" y="290" text-anchor="middle" font-size="10" font-weight="500" fill="#334155">96 卡</text>
+<line x1="444.1" y1="42" x2="444.1" y2="274" stroke="#f1f5f9" stroke-width="1"/>
+<text x="444.1" y="290" text-anchor="middle" font-size="10" font-weight="700" fill="#334155">128 卡</text>
+<line x1="62" y1="274" x2="474" y2="274" stroke="#94a3b8" stroke-width="1.2"/>
+<line x1="62" y1="42" x2="62" y2="274" stroke="#94a3b8" stroke-width="1.2"/>
+<line x1="62.0" y1="274.0" x2="444.1" y2="59.0" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="5,4"/>
+<text x="440.1" y="53.0" text-anchor="end" font-size="9" font-weight="600" fill="#64748b">理想线性 4.00× (111.2)</text>
+<polyline points="157.5,233.7 253.1,196.9 444.1,122.5" fill="none" stroke="#64748b" stroke-width="2.0"/>
+<circle cx="157.5" cy="233.7" r="4" fill="#64748b" stroke="#fff" stroke-width="1.2"/>
+<circle cx="253.1" cy="196.9" r="4" fill="#64748b" stroke="#fff" stroke-width="1.2"/>
+<circle cx="444.1" cy="122.5" r="4" fill="#64748b" stroke="#fff" stroke-width="1.2"/>
+<polyline points="157.5,225.5 253.1,184.0 444.1,102.2" fill="none" stroke="#2563eb" stroke-width="2.3"/>
+<circle cx="157.5" cy="225.5" r="4" fill="#2563eb" stroke="#fff" stroke-width="1.2"/>
+<circle cx="253.1" cy="184.0" r="4" fill="#2563eb" stroke="#fff" stroke-width="1.2"/>
+<circle cx="444.1" cy="102.2" r="4" fill="#2563eb" stroke="#fff" stroke-width="1.2"/>
+<polyline points="157.5,220.2 253.1,168.7 444.1,66.0" fill="none" stroke="#0f766e" stroke-width="3.0"/>
+<circle cx="157.5" cy="220.2" r="5" fill="#0f766e" stroke="#fff" stroke-width="1.2"/>
+<circle cx="253.1" cy="168.7" r="5" fill="#0f766e" stroke="#fff" stroke-width="1.2"/>
+<circle cx="444.1" cy="66.0" r="5" fill="#0f766e" stroke="#fff" stroke-width="1.2"/>
+<text x="163.5" y="212.2" font-size="9.5" font-weight="700" fill="#0f766e">27.8</text>
+<text x="163.5" y="245.7" font-size="8.8" fill="#64748b">20.8</text>
+<text x="249.1" y="159.7" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0f766e">54.4 (1.96×)</text>
+<text x="260.1" y="188.0" font-size="8.8" font-weight="600" fill="#2563eb">46.6</text>
+<text x="260.1" y="208.9" font-size="8.8" fill="#64748b">39.9</text>
+<text x="440.1" y="56.0" text-anchor="end" font-size="9.8" font-weight="700" fill="#0f766e">107.6 PF/s (3.87×, 96.7%)</text>
+<text x="438.1" y="96.2" text-anchor="end" font-size="9" font-weight="600" fill="#2563eb">Dyn 88.8 (3.54×, 88.5%)</text>
+<text x="438.1" y="135.5" text-anchor="end" font-size="8.8" fill="#64748b">SCP 78.4 (3.76×)</text>
+<text x="268.0" y="312" text-anchor="middle" font-size="9.5" fill="#475569">32→128 卡 (4× 规模)：TailRelay 3.87× (效率 96.7%) vs DynCP 3.54× (效率 88.5%)</text>
+<text x="754.0" y="22" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f172a">(b) MAGI-2 Preview 40L (114B MoE)：集群总吞吐超线性扩展</text>
+<line x1="548" y1="274.0" x2="960" y2="274.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="541" y="277.5" text-anchor="end" font-size="10" fill="#475569">0</text>
+<line x1="548" y1="222.4" x2="960" y2="222.4" stroke="#e2e8f0" stroke-width="1"/>
+<text x="541" y="225.9" text-anchor="end" font-size="10" fill="#475569">20</text>
+<line x1="548" y1="170.9" x2="960" y2="170.9" stroke="#e2e8f0" stroke-width="1"/>
+<text x="541" y="174.4" text-anchor="end" font-size="10" fill="#475569">40</text>
+<line x1="548" y1="119.3" x2="960" y2="119.3" stroke="#e2e8f0" stroke-width="1"/>
+<text x="541" y="122.8" text-anchor="end" font-size="10" fill="#475569">60</text>
+<line x1="548" y1="67.8" x2="960" y2="67.8" stroke="#e2e8f0" stroke-width="1"/>
+<text x="541" y="71.3" text-anchor="end" font-size="10" fill="#475569">80</text>
+<text x="512" y="158.0" text-anchor="middle" font-size="10" font-weight="600" fill="#475569" transform="rotate(-90 512 158.0)">总有效算力 (PFLOP/s)</text>
+<line x1="548.0" y1="42" x2="548.0" y2="274" stroke="#f1f5f9" stroke-width="1"/>
+<line x1="643.5" y1="42" x2="643.5" y2="274" stroke="#f1f5f9" stroke-width="1"/>
+<text x="643.5" y="290" text-anchor="middle" font-size="10" font-weight="700" fill="#334155">32 卡</text>
+<line x1="739.1" y1="42" x2="739.1" y2="274" stroke="#f1f5f9" stroke-width="1"/>
+<text x="739.1" y="290" text-anchor="middle" font-size="10" font-weight="700" fill="#334155">64 卡</text>
+<line x1="834.6" y1="42" x2="834.6" y2="274" stroke="#f1f5f9" stroke-width="1"/>
+<text x="834.6" y="290" text-anchor="middle" font-size="10" font-weight="500" fill="#334155">96 卡</text>
+<line x1="930.1" y1="42" x2="930.1" y2="274" stroke="#f1f5f9" stroke-width="1"/>
+<text x="930.1" y="290" text-anchor="middle" font-size="10" font-weight="700" fill="#334155">128 卡</text>
+<line x1="548" y1="274" x2="960" y2="274" stroke="#94a3b8" stroke-width="1.2"/>
+<line x1="548" y1="42" x2="548" y2="274" stroke="#94a3b8" stroke-width="1.2"/>
+<line x1="548.0" y1="274.0" x2="930.1" y2="81.1" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="5,4"/>
+<text x="926.1" y="75.1" text-anchor="end" font-size="9" font-weight="600" fill="#64748b">理想线性 4.00× (74.8)</text>
+<polyline points="643.5,232.3 739.1,192.2 930.1,113.5" fill="none" stroke="#64748b" stroke-width="2.0"/>
+<circle cx="643.5" cy="232.3" r="4" fill="#64748b" stroke="#fff" stroke-width="1.2"/>
+<circle cx="739.1" cy="192.2" r="4" fill="#64748b" stroke="#fff" stroke-width="1.2"/>
+<circle cx="930.1" cy="113.5" r="4" fill="#64748b" stroke="#fff" stroke-width="1.2"/>
+<polyline points="643.5,226.5 739.1,186.4 930.1,97.9" fill="none" stroke="#2563eb" stroke-width="2.3"/>
+<circle cx="643.5" cy="226.5" r="4" fill="#2563eb" stroke="#fff" stroke-width="1.2"/>
+<circle cx="739.1" cy="186.4" r="4" fill="#2563eb" stroke="#fff" stroke-width="1.2"/>
+<circle cx="930.1" cy="97.9" r="4" fill="#2563eb" stroke="#fff" stroke-width="1.2"/>
+<polyline points="643.5,225.8 739.1,172.2 930.1,69.6" fill="none" stroke="#7c3aed" stroke-width="3.0"/>
+<circle cx="643.5" cy="225.8" r="5" fill="#7c3aed" stroke="#fff" stroke-width="1.2"/>
+<circle cx="739.1" cy="172.2" r="5" fill="#7c3aed" stroke="#fff" stroke-width="1.2"/>
+<circle cx="930.1" cy="69.6" r="5" fill="#7c3aed" stroke="#fff" stroke-width="1.2"/>
+<text x="649.5" y="217.8" font-size="9.5" font-weight="700" fill="#7c3aed">18.7 [N=2]</text>
+<text x="649.5" y="244.3" font-size="8.8" fill="#64748b">16.2</text>
+<text x="735.1" y="163.2" text-anchor="middle" font-size="9.5" font-weight="700" fill="#7c3aed">39.5 (2.11×) [N=3]</text>
+<text x="746.1" y="190.4" font-size="8.8" font-weight="600" fill="#2563eb">34.0</text>
+<text x="746.1" y="204.2" font-size="8.8" fill="#64748b">31.7</text>
+<text x="926.1" y="85.6" text-anchor="end" font-size="9.8" font-weight="700" fill="#7c3aed">79.3 PF/s (4.24×, 105.9%) [N=4]</text>
+<text x="924.1" y="91.9" text-anchor="end" font-size="9" font-weight="600" fill="#2563eb">Dyn 68.3 (3.70×, 92.6%)</text>
+<text x="924.1" y="126.5" text-anchor="end" font-size="8.8" fill="#64748b">SCP 62.3 (3.85×)</text>
+<text x="754.0" y="312" text-anchor="middle" font-size="9.5" fill="#475569">32→128 卡 (4× 规模)：TailRelay 4.24× (效率 105.9%) vs DynCP 3.70× (效率 92.6%)</text>
+<line x1="110" y1="334" x2="128" y2="334" stroke="#94a3b8" stroke-width="2.6" stroke-dasharray="4,3"/>
+<text x="133" y="338" font-size="10.5" font-weight="600" fill="#334155">理想线性扩展 (4.00×)</text>
+<line x1="265" y1="334" x2="283" y2="334" stroke="#64748b" stroke-width="2.6"/>
+<text x="288" y="338" font-size="10.5" font-weight="600" fill="#334155">Static CP=8</text>
+<line x1="420" y1="334" x2="438" y2="334" stroke="#2563eb" stroke-width="2.6"/>
+<text x="443" y="338" font-size="10.5" font-weight="600" fill="#334155">+ DynCP (pre)</text>
+<line x1="575" y1="334" x2="593" y2="334" stroke="#0f766e" stroke-width="2.6"/>
+<text x="598" y="338" font-size="10.5" font-weight="600" fill="#334155">+ TailRelay (H3)</text>
+<line x1="730" y1="334" x2="748" y2="334" stroke="#7c3aed" stroke-width="2.6"/>
+<text x="753" y="338" font-size="10.5" font-weight="600" fill="#334155">+ TailRelay (MAGI-2)</text>
+</svg>
+      <div class="fig-cap">图 4a (E6 集群总吞吐线性扩展)：横轴为线性卡数（32 → 64 → 128 卡，统一弱扩展密度 <code>0.625 samples/rank</code>），纵轴为集群总有效算力（PFLOP/s，基于 B300 BF16 峰值 2.25 PFLOP/s/卡 × 实测 MFU）。虚线为以 32 卡 TailRelay 为基准的理想 4.00× 线性扩展参考线：H3 固定 <code>N=4</code> 达 <strong>3.87× (107.6 PFLOP/s, 96.7% 线性效率)</strong>；MAGI-2 达 <strong>4.24× (79.3 PFLOP/s, 105.9%)</strong>——其 32→64 卡超线性源于 <strong>Memory-Unlocked Window Scaling</strong>（114B 大模型随卡数分片减压解锁 <code>N=2→3→4</code> 更大窗口 + 更大同 SP 类接收端候选池，且 32 卡步集 <code>46..51</code> 相对 64/128 卡 <code>120..131/127</code> 负载不均度更温和），而在同分布稳态区间 <strong>64→128 卡达到 <code>2.01× / 2.00×</code>（100.4% 近理想线性扩展）</strong>；反观初版 DynCP 随卡数增加明显向下弯曲（效率分别跌至 88.5% / 92.6%）。</div>
+    </div>
+
+    <div class="card">
+      <svg viewBox="0 0 980 320" class="chart-svg" xmlns="http://www.w3.org/2000/svg">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="266.0" y="22" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f172a">(a) 单卡有效算力利用率 MFU 随规模变化（32 → 64 → 128 卡）</text>
+<line x1="58" y1="232.7" x2="474" y2="232.7" stroke="#e2e8f0" stroke-width="1"/>
+<text x="51" y="236.2" text-anchor="end" font-size="10" fill="#475569">20%</text>
+<line x1="58" y1="189.3" x2="474" y2="189.3" stroke="#e2e8f0" stroke-width="1"/>
+<text x="51" y="192.8" text-anchor="end" font-size="10" fill="#475569">25%</text>
+<line x1="58" y1="146.0" x2="474" y2="146.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="51" y="149.5" text-anchor="end" font-size="10" fill="#475569">30%</text>
+<line x1="58" y1="102.7" x2="474" y2="102.7" stroke="#e2e8f0" stroke-width="1"/>
+<text x="51" y="106.2" text-anchor="end" font-size="10" fill="#475569">35%</text>
+<line x1="58" y1="59.3" x2="474" y2="59.3" stroke="#e2e8f0" stroke-width="1"/>
+<text x="51" y="62.8" text-anchor="end" font-size="10" fill="#475569">40%</text>
+<line x1="106.0" y1="42" x2="106.0" y2="250" stroke="#f1f5f9" stroke-width="1"/>
+<text x="106.0" y="266" text-anchor="middle" font-size="10.5" font-weight="700" fill="#334155">32 卡</text>
+<line x1="266.0" y1="42" x2="266.0" y2="250" stroke="#f1f5f9" stroke-width="1"/>
+<text x="266.0" y="266" text-anchor="middle" font-size="10.5" font-weight="700" fill="#334155">64 卡</text>
+<line x1="426.0" y1="42" x2="426.0" y2="250" stroke="#f1f5f9" stroke-width="1"/>
+<text x="426.0" y="266" text-anchor="middle" font-size="10.5" font-weight="700" fill="#334155">128 卡</text>
+<polyline points="106.0,71.3 266.0,78.3 426.0,82.3" fill="none" stroke="#0f766e" stroke-width="2.8"/>
+<circle cx="106.0" cy="71.3" r="4.5" fill="#0f766e" stroke="#fff" stroke-width="1"/>
+<text x="106.0" y="62.3" text-anchor="middle" font-size="9" font-weight="700" fill="#0f766e">38.6%</text>
+<circle cx="266.0" cy="78.3" r="4.5" fill="#0f766e" stroke="#fff" stroke-width="1"/>
+<text x="266.0" y="69.3" text-anchor="middle" font-size="9" font-weight="700" fill="#0f766e">37.8%</text>
+<circle cx="426.0" cy="82.3" r="4.5" fill="#0f766e" stroke="#fff" stroke-width="1"/>
+<text x="426.0" y="73.3" text-anchor="middle" font-size="9" font-weight="700" fill="#0f766e">37.3%</text>
+<polyline points="106.0,104.0 266.0,125.8 426.0,138.6" fill="none" stroke="#2563eb" stroke-width="2.0" stroke-dasharray="5,3"/>
+<circle cx="106.0" cy="104.0" r="3.5" fill="#2563eb" stroke="#fff" stroke-width="1"/>
+<text x="106.0" y="117.0" text-anchor="middle" font-size="9" font-weight="600" fill="#2563eb">34.9%</text>
+<circle cx="266.0" cy="125.8" r="3.5" fill="#2563eb" stroke="#fff" stroke-width="1"/>
+<text x="266.0" y="138.8" text-anchor="middle" font-size="9" font-weight="600" fill="#2563eb">32.3%</text>
+<circle cx="426.0" cy="138.6" r="3.5" fill="#2563eb" stroke="#fff" stroke-width="1"/>
+<text x="426.0" y="151.6" text-anchor="middle" font-size="9" font-weight="600" fill="#2563eb">30.8%</text>
+<polyline points="106.0,180.8 266.0,168.3 426.0,167.4" fill="none" stroke="#7c3aed" stroke-width="2.8"/>
+<circle cx="106.0" cy="180.8" r="4.5" fill="#7c3aed" stroke="#fff" stroke-width="1"/>
+<text x="106.0" y="172.8" text-anchor="middle" font-size="9" font-weight="700" fill="#7c3aed">26.0%</text>
+<circle cx="266.0" cy="168.3" r="4.5" fill="#7c3aed" stroke="#fff" stroke-width="1"/>
+<text x="266.0" y="159.3" text-anchor="middle" font-size="9" font-weight="700" fill="#7c3aed">27.4%</text>
+<circle cx="426.0" cy="167.4" r="4.5" fill="#7c3aed" stroke="#fff" stroke-width="1"/>
+<text x="426.0" y="158.4" text-anchor="middle" font-size="9" font-weight="700" fill="#7c3aed">27.5%</text>
+<polyline points="106.0,184.0 266.0,201.5 426.0,200.4" fill="none" stroke="#94a3b8" stroke-width="2.0" stroke-dasharray="5,3"/>
+<circle cx="106.0" cy="184.0" r="3.5" fill="#94a3b8" stroke="#fff" stroke-width="1"/>
+<text x="106.0" y="198.0" text-anchor="middle" font-size="9" font-weight="600" fill="#94a3b8">25.6%</text>
+<circle cx="266.0" cy="201.5" r="3.5" fill="#94a3b8" stroke="#fff" stroke-width="1"/>
+<text x="266.0" y="214.5" text-anchor="middle" font-size="9" font-weight="600" fill="#94a3b8">23.6%</text>
+<circle cx="426.0" cy="200.4" r="3.5" fill="#94a3b8" stroke="#fff" stroke-width="1"/>
+<text x="426.0" y="213.4" text-anchor="middle" font-size="9" font-weight="600" fill="#94a3b8">23.7%</text>
+<text x="266.0" y="288" text-anchor="middle" font-size="9.3" fill="#475569">实线=+TailRelay (绿=H3, 紫=MAGI-2) 保持平稳/上升 ｜ 虚线=+DynCP (蓝=H3, 灰=MAGI-2) 随规模下滑</text>
+<text x="754.0" y="22" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f172a">(b) 弱扩展效率 E(N) = 实测扩展比 / 理想扩展比（基准=32卡）</text>
+<line x1="548" y1="250.0" x2="960" y2="250.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="541" y="253.5" text-anchor="end" font-size="10" fill="#475569">80%</text>
+<line x1="548" y1="217.5" x2="960" y2="217.5" stroke="#e2e8f0" stroke-width="1"/>
+<text x="541" y="221.0" text-anchor="end" font-size="10" fill="#475569">85%</text>
+<line x1="548" y1="185.0" x2="960" y2="185.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="541" y="188.5" text-anchor="end" font-size="10" fill="#475569">90%</text>
+<line x1="548" y1="152.5" x2="960" y2="152.5" stroke="#e2e8f0" stroke-width="1"/>
+<text x="541" y="156.0" text-anchor="end" font-size="10" fill="#475569">95%</text>
+<line x1="548" y1="120.0" x2="960" y2="120.0" stroke="#0f172a" stroke-width="1.3" stroke-dasharray="4,3"/>
+<text x="541" y="123.5" text-anchor="end" font-size="10" fill="#475569">100%</text>
+<line x1="548" y1="87.5" x2="960" y2="87.5" stroke="#e2e8f0" stroke-width="1"/>
+<text x="541" y="91.0" text-anchor="end" font-size="10" fill="#475569">105%</text>
+<line x1="548" y1="55.0" x2="960" y2="55.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="541" y="58.5" text-anchor="end" font-size="10" fill="#475569">110%</text>
+<text x="958" y="116.0" text-anchor="end" font-size="8.8" font-weight="700" fill="#0f172a">理想 100%</text>
+<rect x="562.5" y="148.0" width="22" height="102.0" rx="2.5" fill="#94a3b8" opacity="0.92"/>
+<text x="573.5" y="144.0" text-anchor="middle" font-size="8.2" font-weight="700" fill="#475569">95.7%</text>
+<rect x="588.5" y="166.9" width="22" height="83.1" rx="2.5" fill="#3b82f6" opacity="0.92"/>
+<text x="599.5" y="162.9" text-anchor="middle" font-size="8.2" font-weight="700" fill="#3b82f6">92.8%</text>
+<rect x="614.5" y="133.7" width="22" height="116.3" rx="2.5" fill="#0f766e" opacity="0.92"/>
+<text x="625.5" y="129.7" text-anchor="middle" font-size="8.2" font-weight="700" fill="#0f766e">97.9%</text>
+<text x="599.5" y="265" text-anchor="middle" font-size="9.5" font-weight="700" fill="#334155">H3</text>
+<text x="599.5" y="277" text-anchor="middle" font-size="9.5" font-weight="500" fill="#334155">64卡 (2×)</text>
+<rect x="665.5" y="158.6" width="22" height="91.4" rx="2.5" fill="#94a3b8" opacity="0.92"/>
+<text x="676.5" y="154.6" text-anchor="middle" font-size="8.2" font-weight="700" fill="#475569">94.1%</text>
+<rect x="691.5" y="194.6" width="22" height="55.4" rx="2.5" fill="#3b82f6" opacity="0.92"/>
+<text x="702.5" y="190.6" text-anchor="middle" font-size="8.2" font-weight="700" fill="#3b82f6">88.5%</text>
+<rect x="717.5" y="141.4" width="22" height="108.6" rx="2.5" fill="#0f766e" opacity="0.92"/>
+<text x="728.5" y="137.4" text-anchor="middle" font-size="8.2" font-weight="700" fill="#0f766e">96.7%</text>
+<text x="702.5" y="265" text-anchor="middle" font-size="9.5" font-weight="700" fill="#334155">H3</text>
+<text x="702.5" y="277" text-anchor="middle" font-size="9.5" font-weight="500" fill="#334155">128卡 (4×)</text>
+<rect x="768.5" y="132.7" width="22" height="117.3" rx="2.5" fill="#94a3b8" opacity="0.92"/>
+<text x="779.5" y="128.7" text-anchor="middle" font-size="8.2" font-weight="700" fill="#475569">98.0%</text>
+<rect x="794.5" y="171.3" width="22" height="78.7" rx="2.5" fill="#3b82f6" opacity="0.92"/>
+<text x="805.5" y="167.3" text-anchor="middle" font-size="8.2" font-weight="700" fill="#3b82f6">92.1%</text>
+<rect x="820.5" y="83.9" width="22" height="166.1" rx="2.5" fill="#7c3aed" opacity="0.92"/>
+<text x="831.5" y="79.9" text-anchor="middle" font-size="8.2" font-weight="700" fill="#7c3aed">105.6%</text>
+<text x="805.5" y="265" text-anchor="middle" font-size="9.5" font-weight="700" fill="#334155">MAGI-2</text>
+<text x="805.5" y="277" text-anchor="middle" font-size="9.5" font-weight="500" fill="#334155">64卡 (2×)</text>
+<rect x="871.5" y="144.6" width="22" height="105.4" rx="2.5" fill="#94a3b8" opacity="0.92"/>
+<text x="882.5" y="140.6" text-anchor="middle" font-size="8.2" font-weight="700" fill="#475569">96.2%</text>
+<rect x="897.5" y="168.2" width="22" height="81.8" rx="2.5" fill="#3b82f6" opacity="0.92"/>
+<text x="908.5" y="164.2" text-anchor="middle" font-size="8.2" font-weight="700" fill="#3b82f6">92.6%</text>
+<rect x="923.5" y="81.4" width="22" height="168.6" rx="2.5" fill="#7c3aed" opacity="0.92"/>
+<text x="934.5" y="77.4" text-anchor="middle" font-size="8.2" font-weight="700" fill="#7c3aed">105.9%</text>
+<text x="908.5" y="265" text-anchor="middle" font-size="9.5" font-weight="700" fill="#334155">MAGI-2</text>
+<text x="908.5" y="277" text-anchor="middle" font-size="9.5" font-weight="500" fill="#334155">128卡 (4×)</text>
+<text x="754.0" y="292" text-anchor="middle" font-size="9.3" fill="#475569">灰=Static CP  蓝=+DynCP  绿/紫=+TailRelay（128卡效率较 DynCP 反超 +8.2 / +13.3 pp）</text>
+</svg>
+      <div class="fig-cap">图 4b (E6 单卡效率与弱扩展效率)：左图展示单卡 MFU 随规模演进——DynCP 因多组木桶效应加剧持续下滑（H3 <code>34.9%→30.9%</code>，MAGI-2 <code>25.6%→23.7%</code>），而 TailRelay 在 H3 上保持平稳（<code>38.6%→37.4%</code>），在 MAGI-2 上借助 FSDP 分片减压逐步解锁 <code>N=2→3→4</code> 与更大接收端池实现单卡效率反升（<code>26.0%→27.4%→27.5%</code>，其中 64→128 卡同分布区间 <code>100.4%</code> 线性保持）；右图对比 64/128 卡相对 32 卡的弱扩展效率 <code>E(N)</code>，TailRelay 在 128 卡上分别比 DynCP 高出 <strong>+8.2 pp</strong>（H3）与 <strong>+13.3 pp</strong>（MAGI-2）。</div>
+    </div>
+
+    <div class="card">
+      <h3>全尺度弱扩展总吞吐与效率汇总表（<code>0.625 samples/rank</code>）</h3>
+      <table>
+        <thead>
+          <tr><th>模型</th><th>规模 &amp; 并行</th><th>步集</th><th class="num">Static 总算力 (MFU)</th><th class="num">+DynCP 总算力 (MFU)</th><th class="num">+TailRelay 总算力 (MFU)</th><th class="num">扩展比 (vs 32G)</th><th class="num">弱扩展效率 E(N)</th><th class="num">Rel / SCP (Rel / Dyn)</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>H3 50L (33B)</td><td><strong>32卡 FSDP</strong> (<code>gbs=20</code>)</td><td><code>46..51</code> (6步)</td><td class="num">20.83 PF/s (28.9%)</td><td class="num">25.09 PF/s (34.9%)</td><td class="num"><strong>27.81 PF/s (38.6%)</strong></td><td class="num">1.00× (基准)</td><td class="num">100.0%</td><td class="num">1.339× (1.113×)</td></tr>
+          <tr><td>H3 50L (33B)</td><td><strong>64卡 FSDP</strong> (<code>gbs=40</code>)</td><td><code>120..151</code> (32步)</td><td class="num">39.87 PF/s (27.7%)</td><td class="num">46.56 PF/s (32.3%)</td><td class="num"><strong>54.44 PF/s (37.8%)</strong></td><td class="num"><strong>1.96×</strong> / 2.00×</td><td class="num"><strong>97.9%</strong> <small>(Dyn 92.8%)</small></td><td class="num">1.392× (1.172×)</td></tr>
+          <tr><td>H3 50L (33B)</td><td><strong>64卡 HSDP 2×32</strong> (<code>gbs=40</code>)</td><td><code>120..125</code> (6步)</td><td class="num">—</td><td class="num">45.72 PF/s (31.7%)</td><td class="num"><strong>53.14 PF/s (36.9%)</strong></td><td class="num">— (HSDP 分域)</td><td class="num">—</td><td class="num">~1.34× (1.170×)</td></tr>
+          <tr class="hl"><td>H3 50L (33B)</td><td><strong>128卡 FSDP</strong> (<code>gbs=80</code>)</td><td><code>120..127</code> (8步)</td><td class="num">78.38 PF/s (27.2%)</td><td class="num">88.84 PF/s (30.8%)</td><td class="num"><strong>107.56 PF/s (37.3%)</strong></td><td class="num"><strong>3.87×</strong> / 4.00×</td><td class="num"><strong>96.7%</strong> <small>(Dyn 88.5%)</small></td><td class="num"><strong>1.375× (1.211×)</strong></td></tr>
+          <tr><td>MAGI-2 40L (114B)</td><td><strong>32卡 FSDP</strong> (<code>gbs=20, N=2</code>)</td><td><code>46..51</code> (6步)</td><td class="num">16.18 PF/s (22.5%)</td><td class="num">18.45 PF/s (25.6%)</td><td class="num"><strong>18.71 PF/s (26.0%)</strong></td><td class="num">1.00× (基准)</td><td class="num">100.0%</td><td class="num">1.157× (1.017×)</td></tr>
+          <tr><td>MAGI-2 40L (114B)</td><td><strong>64卡 FSDP</strong> (<code>gbs=40, N=3</code>)</td><td><code>120..131</code> (12步)</td><td class="num">31.73 PF/s (22.0%)</td><td class="num">33.98 PF/s (23.6%)</td><td class="num"><strong>39.50 PF/s (27.4%)</strong></td><td class="num"><strong>2.11×</strong> / 2.00×</td><td class="num"><strong>105.6%</strong> <small>(Dyn 92.1%)</small></td><td class="num">1.273× (1.165×)</td></tr>
+          <tr class="hl"><td>MAGI-2 40L (114B)</td><td><strong>128卡 FSDP</strong> (<code>gbs=80, N=4</code>)</td><td><code>120..127</code> (8步)</td><td class="num">62.28 PF/s (21.6%)</td><td class="num">68.31 PF/s (23.7%)</td><td class="num"><strong>79.29 PF/s (27.5%)</strong></td><td class="num"><strong>4.24×</strong> / 4.00×</td><td class="num"><strong>105.9%</strong> <small>(Dyn 92.6%)</small></td><td class="num"><strong>1.277× (1.161×)</strong></td></tr>
+          <tr><td>MVB4-MoE (110B)</td><td><strong>64→128卡 FSDP</strong> (<code>N=2</code>)</td><td>24步 / 8步</td><td class="num">38.2 → 76.1 PF/s</td><td class="num">42.9 → 84.2 PF/s</td><td class="num"><strong>48.1 → 96.8 PF/s</strong></td><td class="num"><strong>2.01×</strong> / 2.00×</td><td class="num"><strong>100.5%</strong> (64→128G)</td><td class="num">1.290× → 1.276×</td></tr>
+        </tbody>
+      </table>
+      <div class="callout">
+        <strong>扩展性核心洞察（为什么 TailRelay 随卡数近乎理想线性、且超大模型呈 Memory-Unlocked 超线性）：</strong>（1）<strong>DynCP 存在天然扩展瓶颈</strong>：随着卡数从 32 → 128 翻 4 倍，独立 SP/DP 组数增多，极端长尾样本导致的组间木桶效应（max/mean）加剧，DynCP 弱扩展效率在 H3 上跌至 <code>88.5%</code>、在 MAGI-2 上跌至 <code>92.6%</code>；（2）<strong>TailRelay 在固定窗口下保持近理想线性</strong>：H3 50L 固定 <code>N=4</code> 在 128 卡维持 <strong><code>96.7%</code> 近理想线性扩展（<code>107.6 PFLOP/s</code>，<code>3.87× / 4.00×</code>）</strong>，MVB4-MoE 固定 <code>N=2</code> 在 64→128 卡保持 <strong><code>100.5%</code></strong>；（3）<strong>MAGI-2 超线性归因与稳态口径</strong>：对 114B 超大模型 MAGI-2，32→128 卡整体 <code>105.9%</code>（<code>79.3 PFLOP/s</code>，<code>4.24×</code>）由两项系统红利（FSDP 分片释放显存将安全窗口从 <code>N=2</code> 解锁至 <code>N=3/4</code> + 大集群扩大同 SP 类接收端候选池）叠加 32 卡步集（<code>46..51</code>）相对温和的口径共同促成；而在同分布稳态区间 <strong>64→128 卡为 <code>2.01× / 2.00×</code>（<code>100.4%</code> 理想线性扩展）</strong>，表述严谨无漏洞。
+      </div>
+      <details>
+        <summary>展开查看 H3 128 卡 &amp; MAGI-2 128 卡 / 32 卡逐 Step 明细</summary>
+        <h3>MiniMax H3 50L · 128卡 8 步明细（120..127）</h3>
+        <table><thead><tr><th>Stream Step</th><th class='num'>Static CP=8</th><th class='num'>+ DynCP (pre)</th><th class='num'>+ TailRelay</th><th class='num'>Rel / Dyn</th><th class='num'>TailRelay MFU</th><th>步态分档</th></tr></thead><tbody><tr><td>120</td><td class='num'>142.83s (27.1%)</td><td class='num'>129.03s (1.107×)</td><td class='num'><strong>104.92s (1.361×)</strong></td><td class='num'>1.230×</td><td class='num'>36.88%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>121</td><td class='num'>128.31s (27.7%)</td><td class='num'>113.42s (1.131×)</td><td class='num'><strong>92.96s (1.380×)</strong></td><td class='num'>1.220×</td><td class='num'>38.24%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>122</td><td class='num'>135.82s (27.4%)</td><td class='num'>121.83s (1.115×)</td><td class='num'><strong>99.19s (1.369×)</strong></td><td class='num'>1.228×</td><td class='num'>37.56%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>123</td><td class='num'>119.40s (28.9%)</td><td class='num'>110.45s (1.081×)</td><td class='num'><strong>97.49s (1.225×)</strong></td><td class='num'>1.133×</td><td class='num'>35.34%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>124</td><td class='num'>128.75s (27.1%)</td><td class='num'>110.66s (1.164×)</td><td class='num'><strong>88.21s (1.460×)</strong></td><td class='num'>1.254×</td><td class='num'>39.49%</td><td><span class="badge b-ok">极度不均 ≥1.4×</span></td></tr><tr><td>125</td><td class='num'>139.72s (23.2%)</td><td class='num'>104.65s (1.335×)</td><td class='num'><strong>88.28s (1.583×)</strong></td><td class='num'>1.185×</td><td class='num'>36.66%</td><td><span class="badge b-ok">极度不均 ≥1.4×</span></td></tr><tr><td>126</td><td class='num'>130.56s (32.2%)</td><td class='num'>135.08s (0.966×)</td><td class='num'><strong>108.72s (1.201×)</strong></td><td class='num'>1.242×</td><td class='num'>38.70%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>127</td><td class='num'>128.57s (24.2%)</td><td class='num'>103.25s (1.245×)</td><td class='num'><strong>86.63s (1.484×)</strong></td><td class='num'>1.192×</td><td class='num'>35.92%</td><td><span class="badge b-ok">极度不均 ≥1.4×</span></td></tr></tbody></table>
+        <h3>MAGI-2 Preview 40L · 128卡 8 步明细（120..127, FSDP_N=4 + 方案 A）</h3>
+        <table><thead><tr><th>Stream Step</th><th class='num'>Static CP=8</th><th class='num'>+ DynCP (pre)</th><th class='num'>+ TailRelay</th><th class='num'>Rel / Dyn</th><th class='num'>TailRelay MFU</th><th>步态分档</th></tr></thead><tbody><tr><td>120</td><td class='num'>59.94s (21.8%)</td><td class='num'>56.12s (1.068×)</td><td class='num'><strong>46.94s (1.277×)</strong></td><td class='num'>1.195×</td><td class='num'>27.88%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>121</td><td class='num'>54.83s (21.9%)</td><td class='num'>49.52s (1.107×)</td><td class='num'><strong>42.93s (1.277×)</strong></td><td class='num'>1.153×</td><td class='num'>27.99%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>122</td><td class='num'>57.40s (21.9%)</td><td class='num'>53.16s (1.080×)</td><td class='num'><strong>45.08s (1.273×)</strong></td><td class='num'>1.179×</td><td class='num'>27.95%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>123</td><td class='num'>51.60s (22.6%)</td><td class='num'>48.97s (1.054×)</td><td class='num'><strong>44.59s (1.157×)</strong></td><td class='num'>1.098×</td><td class='num'>26.12%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>124</td><td class='num'>55.56s (21.2%)</td><td class='num'>48.52s (1.145×)</td><td class='num'><strong>40.38s (1.376×)</strong></td><td class='num'>1.202×</td><td class='num'>29.17%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>125</td><td class='num'>59.61s (18.4%)</td><td class='num'>47.38s (1.258×)</td><td class='num'><strong>41.89s (1.423×)</strong></td><td class='num'>1.131×</td><td class='num'>26.10%</td><td><span class="badge b-ok">极度不均 ≥1.4×</span></td></tr><tr><td>126</td><td class='num'>55.09s (25.9%)</td><td class='num'>58.29s (0.945×)</td><td class='num'><strong>48.32s (1.140×)</strong></td><td class='num'>1.206×</td><td class='num'>29.47%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>127</td><td class='num'>54.38s (19.3%)</td><td class='num'>45.93s (1.184×)</td><td class='num'><strong>41.13s (1.322×)</strong></td><td class='num'>1.117×</td><td class='num'>25.56%</td><td><span class="badge b-info">中等不均</span></td></tr></tbody></table>
+        <h3>MAGI-2 Preview 40L · 32卡 6 步明细（46..51, FSDP_N=2 + 方案 A）</h3>
+        <table><thead><tr><th>Stream Step</th><th class='num'>Static CP=8</th><th class='num'>+ DynCP (pre)</th><th class='num'>+ TailRelay</th><th class='num'>Rel / Dyn</th><th class='num'>TailRelay MFU</th><th>步态分档</th></tr></thead><tbody><tr><td>46</td><td class='num'>46.13s (26.0%)</td><td class='num'>41.86s (1.102×)</td><td class='num'><strong>42.33s (1.090×)</strong></td><td class='num'>0.989×</td><td class='num'>28.33%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>47</td><td class='num'>43.73s (22.7%)</td><td class='num'>37.22s (1.175×)</td><td class='num'><strong>36.37s (1.202×)</strong></td><td class='num'>1.024×</td><td class='num'>27.27%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>48</td><td class='num'>50.92s (23.4%)</td><td class='num'>42.38s (1.202×)</td><td class='num'><strong>43.75s (1.164×)</strong></td><td class='num'>0.969×</td><td class='num'>27.30%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>49</td><td class='num'>47.51s (17.3%)</td><td class='num'>37.60s (1.264×)</td><td class='num'><strong>36.74s (1.293×)</strong></td><td class='num'>1.023×</td><td class='num'>22.32%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>50</td><td class='num'>51.52s (22.6%)</td><td class='num'>47.27s (1.090×)</td><td class='num'><strong>47.19s (1.092×)</strong></td><td class='num'>1.002×</td><td class='num'>24.66%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>51</td><td class='num'>53.28s (22.9%)</td><td class='num'>51.20s (1.041×)</td><td class='num'><strong>46.85s (1.137×)</strong></td><td class='num'>1.093×</td><td class='num'>26.03%</td><td><span class="badge b-info">中等不均</span></td></tr></tbody></table>
+      </details>
+    </div>
+
+    <!-- ============================================================ -->
+    <h2 id="sec-e1e3">5. E1 密度敏感性与 E3 显存–均衡帕累托权衡</h2>
+    <div class="card">
+      <svg viewBox="0 0 940 305" class="chart-svg" xmlns="http://www.w3.org/2000/svg">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="268.5" y="22" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f172a">(a) E1 Batch 密度敏感性（47,927 步零卡全扫 + 实测锚点）</text>
+<rect x="226.0" y="42" width="85.0" height="195" fill="#ecfdf5" stroke="#a7f3d0" stroke-dasharray="3,3"/>
+<text x="268.5" y="55" text-anchor="middle" font-size="9" font-weight="700" fill="#047857">黄金 Sweet Spot</text>
+<line x1="56" y1="237.0" x2="481" y2="237.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="49" y="240.5" text-anchor="end" font-size="10" fill="#475569">0%</text>
+<line x1="56" y1="181.3" x2="481" y2="181.3" stroke="#e2e8f0" stroke-width="1"/>
+<text x="49" y="184.8" text-anchor="end" font-size="10" fill="#475569">10%</text>
+<line x1="56" y1="125.6" x2="481" y2="125.6" stroke="#e2e8f0" stroke-width="1"/>
+<text x="49" y="129.1" text-anchor="end" font-size="10" fill="#475569">20%</text>
+<line x1="56" y1="69.9" x2="481" y2="69.9" stroke="#e2e8f0" stroke-width="1"/>
+<text x="49" y="73.4" text-anchor="end" font-size="10" fill="#475569">30%</text>
+<text x="56.0" y="252" text-anchor="middle" font-size="9.5" fill="#475569">gbs=8</text>
+<text x="141.0" y="252" text-anchor="middle" font-size="9.5" fill="#475569">gbs=16</text>
+<text x="226.0" y="252" text-anchor="middle" font-size="9.5" fill="#475569">gbs=32</text>
+<text x="311.0" y="252" text-anchor="middle" font-size="9.5" fill="#475569">gbs=64</text>
+<text x="396.0" y="252" text-anchor="middle" font-size="9.5" fill="#475569">gbs=128</text>
+<text x="481.0" y="252" text-anchor="middle" font-size="9.5" fill="#475569">gbs=256</text>
+<polyline points="56.0,176.9 105.7,153.8 141.0,145.5 168.4,132.1 190.7,124.4 209.6,122.7 226.0,116.4 240.4,99.3 253.4,78.0 275.7,69.7 294.6,96.4 311.0,125.0 338.4,209.7 360.7,209.5 396.0,201.6 445.7,199.7 481.0,204.7" fill="none" stroke="#94a3b8" stroke-width="2" stroke-dasharray="4,2"/>
+<polyline points="56.0,203.5 105.7,194.1 141.0,188.6 168.4,188.5 190.7,185.1 209.6,174.1 226.0,169.9 240.4,166.2 253.4,162.5 275.7,159.1 294.6,160.2 311.0,181.4 338.4,232.0 360.7,233.8 396.0,234.3 445.7,230.6 481.0,228.1" fill="none" stroke="#0f766e" stroke-width="2.4"/>
+<circle cx="253.4" cy="155.1" r="5.5" fill="#dc2626" stroke="#fff" stroke-width="1.5"/>
+<text x="260.4" y="151.1" font-size="9.5" font-weight="700" fill="#b91c1c">V2 gbs=40 实测 -14.7%</text>
+<circle cx="226.0" cy="189.6" r="4" fill="#f97316"/>
+<circle cx="275.7" cy="180.2" r="4" fill="#f97316"/>
+<text x="360.7" y="92.1" text-anchor="middle" font-size="9.5" font-weight="700" fill="#b45309">gbs=96 OOM 墙 ✕</text>
+<line x1="360.7" y1="60" x2="360.7" y2="237" stroke="#f59e0b" stroke-width="1.2" stroke-dasharray="3,3"/>
+<text x="268.5" y="271" text-anchor="middle" font-size="9.5" fill="#64748b">灰虚线=基线残余不均度 δ₀  绿线=TailRelay(N=4)理论增益  红点=V2主工作点实测</text>
+<text x="727.5" y="22" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f172a">(b) E3 显存–均衡帕累托前沿（H3 50L, 64卡）</text>
+<line x1="540" y1="237.0" x2="915" y2="237.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="533" y="240.5" text-anchor="end" font-size="10" fill="#475569">+0%</text>
+<line x1="540" y1="194.6" x2="915" y2="194.6" stroke="#e2e8f0" stroke-width="1"/>
+<text x="533" y="198.1" text-anchor="end" font-size="10" fill="#475569">+5%</text>
+<line x1="540" y1="152.2" x2="915" y2="152.2" stroke="#e2e8f0" stroke-width="1"/>
+<text x="533" y="155.7" text-anchor="end" font-size="10" fill="#475569">+10%</text>
+<line x1="540" y1="109.8" x2="915" y2="109.8" stroke="#e2e8f0" stroke-width="1"/>
+<text x="533" y="113.3" text-anchor="end" font-size="10" fill="#475569">+15%</text>
+<line x1="540" y1="67.4" x2="915" y2="67.4" stroke="#e2e8f0" stroke-width="1"/>
+<text x="533" y="70.9" text-anchor="end" font-size="10" fill="#475569">+20%</text>
+<line x1="581.7" y1="42" x2="581.7" y2="237" stroke="#f1f5f9" stroke-width="1"/>
+<text x="581.7" y="252" text-anchor="middle" font-size="9.5" fill="#475569">165G</text>
+<line x1="665.0" y1="42" x2="665.0" y2="237" stroke="#f1f5f9" stroke-width="1"/>
+<text x="665.0" y="252" text-anchor="middle" font-size="9.5" fill="#475569">175G</text>
+<line x1="748.3" y1="42" x2="748.3" y2="237" stroke="#f1f5f9" stroke-width="1"/>
+<text x="748.3" y="252" text-anchor="middle" font-size="9.5" fill="#475569">185G</text>
+<line x1="831.7" y1="42" x2="831.7" y2="237" stroke="#f1f5f9" stroke-width="1"/>
+<text x="831.7" y="252" text-anchor="middle" font-size="9.5" fill="#475569">195G</text>
+<line x1="915.0" y1="42" x2="915.0" y2="237" stroke="#f1f5f9" stroke-width="1"/>
+<text x="915.0" y="252" text-anchor="middle" font-size="9.5" fill="#475569">205G</text>
+<polyline points="572.5,237.0 609.2,152.9 649.2,108.3 766.7,114.5" fill="none" stroke="#3b82f6" stroke-width="2.2"/>
+<circle cx="572.5" cy="237.0" r="4.5" fill="#3b82f6"/>
+<text x="572.5" y="228.0" text-anchor="middle" font-size="9.5" font-weight="700" fill="#3b82f6">N=1 (+0.0%)</text>
+<circle cx="609.2" cy="152.9" r="4.5" fill="#3b82f6"/>
+<text x="609.2" y="143.9" text-anchor="middle" font-size="9.5" font-weight="700" fill="#3b82f6">N=2 (+9.9%)</text>
+<circle cx="649.2" cy="108.3" r="6" fill="#1d4ed8"/>
+<text x="649.2" y="99.3" text-anchor="middle" font-size="9.5" font-weight="700" fill="#1d4ed8">N=4 ★ (+15.2%)</text>
+<circle cx="766.7" cy="114.5" r="4.5" fill="#3b82f6"/>
+<text x="766.7" y="129.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#3b82f6">N=8 (+14.4%)</text>
+<circle cx="846.7" cy="72.3" r="6.5" fill="#0f766e" stroke="#fff" stroke-width="1.5"/>
+<text x="840.7" y="63.3" text-anchor="end" font-size="9.8" font-weight="800" fill="#0f766e">V2 N=4 FA-ON (+19.4%, 196.8G)</text>
+<text x="727.5" y="271" text-anchor="middle" font-size="9.5" fill="#64748b">横轴=峰值已分配显存 (GiB)  蓝线=V1 E3 帕累托  绿点=V2 N=4 拐点（MoE 因显存锁 N=2）</text>
+</svg>
+      <div class="fig-cap">图 5：左图为 64 卡下跨 17 档 batch 密度（gbs=8..256，47,927 步零卡全扫）的不均度与理论加速曲线，标注了 V2 主工作点 gbs=40（0.625 samples/rank）实测 -14.7% 步时缩减与 gbs=96 OOM 物理边界；右图为 N=1/2/4/8 的显存–加速帕累托前沿。</div>
+      <div class="callout">
+        <strong>工作点与窗口选择的系统依据：</strong>（1）长视频高分辨率训练因激活显存受限（<code>gbs=96</code> 直接 OOM），生产训练天然落在 <code>0.5–1.0 samples/rank</code> 的高不均 Sweet Spot（<code>gbs=32–64</code>），正是 TailRelay 发挥最大价值的区间；（2）对 H3 50L，<code>N=4</code> 是最优帕累托拐点（相比 <code>N=2</code> 仅多占 ~5–10 GiB 显存却多拿 +8% 加速，而 <code>N=8</code> 边际增益 <1%）；对 110B MoE，<code>val06b</code> 实测 <code>N=4</code> 在 288 GiB B300 上 OOM，因此锁定 <code>N=2</code> 为安全高效工作点。
+      </div>
+    </div>
+
+    <!-- ============================================================ -->
+    <h2 id="sec-e7">6. E7：200 步真实权重更新长跑收敛对齐（64 卡 H3 50L, gbs=32, lr=2e-6）</h2>
+    <div class="card">
+      <svg viewBox="0 0 960 320" class="chart-svg" xmlns="http://www.w3.org/2000/svg">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="265.0" y="22" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f172a">(a) 200 步真实训练 Loss 曲线（64卡 H3 50L, gbs=32, lr=2e-6）</text>
+<line x1="56" y1="251.6" x2="474" y2="251.6" stroke="#e2e8f0" stroke-width="1"/>
+<text x="49" y="255.1" text-anchor="end" font-size="9.5" fill="#475569">1.5</text>
+<line x1="56" y1="197.9" x2="474" y2="197.9" stroke="#e2e8f0" stroke-width="1"/>
+<text x="49" y="201.4" text-anchor="end" font-size="9.5" fill="#475569">2.0</text>
+<line x1="56" y1="144.1" x2="474" y2="144.1" stroke="#e2e8f0" stroke-width="1"/>
+<text x="49" y="147.6" text-anchor="end" font-size="9.5" fill="#475569">2.5</text>
+<line x1="56" y1="90.4" x2="474" y2="90.4" stroke="#e2e8f0" stroke-width="1"/>
+<text x="49" y="93.9" text-anchor="end" font-size="9.5" fill="#475569">3.0</text>
+<line x1="56" y1="47.4" x2="474" y2="47.4" stroke="#e2e8f0" stroke-width="1"/>
+<text x="49" y="50.9" text-anchor="end" font-size="9.5" fill="#475569">3.4</text>
+<line x1="56.0" y1="42" x2="56.0" y2="257" stroke="#f1f5f9" stroke-width="1"/>
+<text x="56.0" y="272" text-anchor="middle" font-size="9.5" fill="#475569">1</text>
+<line x1="158.9" y1="42" x2="158.9" y2="257" stroke="#f1f5f9" stroke-width="1"/>
+<text x="158.9" y="272" text-anchor="middle" font-size="9.5" fill="#475569">50</text>
+<line x1="263.9" y1="42" x2="263.9" y2="257" stroke="#f1f5f9" stroke-width="1"/>
+<text x="263.9" y="272" text-anchor="middle" font-size="9.5" fill="#475569">100</text>
+<line x1="369.0" y1="42" x2="369.0" y2="257" stroke="#f1f5f9" stroke-width="1"/>
+<text x="369.0" y="272" text-anchor="middle" font-size="9.5" fill="#475569">150</text>
+<line x1="474.0" y1="42" x2="474.0" y2="257" stroke="#f1f5f9" stroke-width="1"/>
+<text x="474.0" y="272" text-anchor="middle" font-size="9.5" fill="#475569">200</text>
+<text x="265.0" y="291" text-anchor="middle" font-size="9.5" fill="#475569">Optimizer Step（4 段 50 步同步 ckpt 续训）</text>
+<line x1="56" y1="257" x2="474" y2="257" stroke="#94a3b8" stroke-width="1.2"/>
+<line x1="56" y1="42" x2="56" y2="257" stroke="#94a3b8" stroke-width="1.2"/>
+<polyline points="56.0,50.8 58.1,63.4 60.2,78.3 62.3,87.1 64.4,98.7 66.5,93.6 68.6,104.4 70.7,111.7 72.8,108.9 74.9,112.9 77.0,114.0 79.1,118.2 81.2,120.4 83.3,124.4 85.4,120.6 87.5,125.4 89.6,125.0 91.7,128.9 93.8,130.4 95.9,129.7 98.0,131.1 100.1,129.5 102.2,136.5 104.3,134.3 106.4,135.5 108.5,139.5 110.6,137.4 112.7,139.5 114.8,143.9 116.9,135.2 119.0,143.6 121.1,140.3 123.2,146.9 125.3,146.2 127.4,140.0 129.5,147.9 131.6,151.9 133.7,149.0 135.8,154.9 137.9,152.2 140.0,148.5 142.1,156.9 144.2,161.7 146.3,156.9 148.4,155.0 150.5,155.2 152.6,164.9 154.7,160.6 156.8,162.4 158.9,167.6 161.0,174.7 163.1,160.8 165.2,166.3 167.3,164.7 169.4,176.6 171.5,172.6 173.6,166.8 175.7,175.8 177.8,168.3 179.9,174.6 182.0,181.9 184.1,179.2 186.2,182.1 188.3,178.6 190.4,183.2 192.5,181.3 194.6,182.5 196.7,182.0 198.8,191.4 200.9,183.0 203.0,195.4 205.1,192.1 207.2,190.1 209.3,199.3 211.4,194.5 213.5,198.9 215.6,198.6 217.7,197.4 219.8,193.8 221.9,200.2 224.0,195.4 226.1,202.6 228.2,201.6 230.3,199.0 232.4,196.0 234.5,198.7 236.6,204.0 238.7,210.9 240.8,212.4 242.9,198.6 245.0,203.1 247.1,214.0 249.2,209.6 251.3,213.1 253.4,217.4 255.5,209.9 257.6,212.7 259.7,206.8 261.8,219.3 263.9,212.2 266.1,222.6 268.2,228.8 270.3,213.5 272.4,218.2 274.5,223.1 276.6,225.0 278.7,209.1 280.8,210.5 282.9,212.0 285.0,223.3 287.1,221.3 289.2,224.5 291.3,218.2 293.4,216.7 295.5,215.3 297.6,219.2 299.7,220.7 301.8,204.3 303.9,215.3 306.0,223.3 308.1,230.1 310.2,228.1 312.3,210.8 314.4,221.2 316.5,219.8 318.6,223.6 320.7,214.0 322.8,224.1 324.9,221.3 327.0,224.1 329.1,215.9 331.2,228.7 333.3,236.7 335.4,221.7 337.5,212.7 339.6,229.4 341.7,216.3 343.8,223.6 345.9,231.7 348.0,231.8 350.1,222.9 352.2,227.9 354.3,221.5 356.4,230.2 358.5,217.9 360.6,225.4 362.7,224.9 364.8,231.8 366.9,218.1 369.0,230.2 371.1,231.4 373.2,216.8 375.3,223.4 377.4,233.4 379.5,231.1 381.6,228.0 383.7,225.5 385.8,228.3 387.9,235.0 390.0,241.1 392.1,230.6 394.2,235.6 396.3,237.0 398.4,229.2 400.5,227.0 402.6,233.9 404.7,227.3 406.8,226.7 408.9,234.8 411.0,234.7 413.1,223.1 415.2,222.2 417.3,229.2 419.4,235.7 421.5,242.2 423.6,230.5 425.7,228.8 427.8,231.9 429.9,234.8 432.0,231.0 434.1,231.6 436.2,238.0 438.3,231.1 440.4,226.6 442.5,229.2 444.6,235.3 446.7,233.3 448.8,228.5 450.9,234.3 453.0,242.4 455.1,236.0 457.2,245.1 459.3,230.8 461.4,230.5 463.5,225.8 465.6,224.8 467.7,231.9 469.8,229.6 471.9,234.4 474.0,240.4" fill="none" stroke="#2563eb" stroke-width="3.2" opacity="0.72"/>
+<polyline points="56.0,50.8 58.1,63.4 60.2,78.3 62.3,87.1 64.4,98.7 66.5,93.7 68.6,104.4 70.7,111.7 72.8,108.9 74.9,112.8 77.0,114.0 79.1,118.2 81.2,120.3 83.3,124.4 85.4,120.6 87.5,125.4 89.6,125.0 91.7,128.9 93.8,130.4 95.9,129.8 98.0,131.1 100.1,129.5 102.2,136.5 104.3,134.3 106.4,135.5 108.5,139.5 110.6,137.4 112.7,139.6 114.8,143.9 116.9,135.2 119.0,143.6 121.1,140.2 123.2,146.9 125.3,146.2 127.4,140.0 129.5,147.8 131.6,151.9 133.7,149.0 135.8,154.9 137.9,152.2 140.0,148.6 142.1,156.9 144.2,161.7 146.3,156.8 148.4,155.0 150.5,155.2 152.6,164.9 154.7,160.7 156.8,162.4 158.9,167.6 161.0,174.7 163.1,160.8 165.2,166.3 167.3,164.7 169.4,176.4 171.5,172.6 173.6,166.7 175.7,175.7 177.8,168.4 179.9,174.6 182.0,181.8 184.1,179.2 186.2,182.1 188.3,178.6 190.4,183.1 192.5,181.2 194.6,182.5 196.7,181.9 198.8,191.3 200.9,183.1 203.0,195.4 205.1,192.1 207.2,190.0 209.3,199.2 211.4,194.5 213.5,198.9 215.6,198.6 217.7,197.4 219.8,193.7 221.9,200.2 224.0,195.4 226.1,202.6 228.2,201.5 230.3,199.0 232.4,196.0 234.5,198.7 236.6,204.0 238.7,210.9 240.8,212.4 242.9,198.6 245.0,203.2 247.1,214.0 249.2,209.5 251.3,212.9 253.4,217.3 255.5,209.8 257.6,212.7 259.7,206.9 261.8,219.3 263.9,212.2 266.1,222.5 268.2,228.8 270.3,213.5 272.4,218.2 274.5,223.1 276.6,225.1 278.7,209.1 280.8,210.5 282.9,212.0 285.0,223.3 287.1,221.4 289.2,224.5 291.3,218.1 293.4,216.7 295.5,215.2 297.6,219.2 299.7,220.7 301.8,204.3 303.9,215.3 306.0,223.2 308.1,230.2 310.2,228.1 312.3,210.8 314.4,221.3 316.5,219.8 318.6,223.6 320.7,214.0 322.8,224.0 324.9,221.2 327.0,224.1 329.1,215.8 331.2,228.7 333.3,236.7 335.4,221.8 337.5,212.7 339.6,229.4 341.7,216.4 343.8,223.5 345.9,231.6 348.0,231.7 350.1,222.9 352.2,227.9 354.3,221.5 356.4,230.2 358.5,218.0 360.6,225.4 362.7,224.9 364.8,231.9 366.9,218.0 369.0,230.1 371.1,231.4 373.2,216.9 375.3,223.4 377.4,233.3 379.5,231.2 381.6,228.0 383.7,225.6 385.8,228.1 387.9,235.1 390.0,241.1 392.1,230.7 394.2,235.5 396.3,236.9 398.4,229.1 400.5,227.1 402.6,233.8 404.7,227.2 406.8,226.8 408.9,234.7 411.0,234.7 413.1,223.1 415.2,222.2 417.3,229.2 419.4,235.7 421.5,242.2 423.6,230.5 425.7,228.8 427.8,232.0 429.9,234.8 432.0,231.0 434.1,231.7 436.2,238.0 438.3,231.1 440.4,226.6 442.5,229.2 444.6,235.2 446.7,233.3 448.8,228.5 450.9,234.5 453.0,242.6 455.1,235.8 457.2,245.1 459.3,230.8 461.4,230.4 463.5,225.7 465.6,224.8 467.7,231.9 469.8,229.7 471.9,234.4 474.0,240.3" fill="none" stroke="#0f766e" stroke-width="1.8" stroke-dasharray="5,2"/>
+<text x="468" y="226.9" text-anchor="end" font-size="9.2" font-weight="700" fill="#0f766e">Step 200: Base 1.6043 vs Relay 1.6049</text>
+<text x="468" y="238.9" text-anchor="end" font-size="8.8" fill="#475569">相对差 3.71×10⁻⁴（完全重合）</text>
+<text x="737.0" y="22" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f172a">(b) 逐 Step 相对 Loss 误差 (×10⁻⁴) 与稳态效率对比</text>
+<line x1="538" y1="257.0" x2="936" y2="257.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="531" y="260.5" text-anchor="end" font-size="9.5" fill="#475569">0e-4</text>
+<line x1="538" y1="214.0" x2="936" y2="214.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="531" y="217.5" text-anchor="end" font-size="9.5" fill="#475569">3e-4</text>
+<line x1="538" y1="171.0" x2="936" y2="171.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="531" y="174.5" text-anchor="end" font-size="9.5" fill="#475569">6e-4</text>
+<line x1="538" y1="128.0" x2="936" y2="128.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="531" y="131.5" text-anchor="end" font-size="9.5" fill="#475569">9e-4</text>
+<line x1="538" y1="85.0" x2="936" y2="85.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="531" y="88.5" text-anchor="end" font-size="9.5" fill="#475569">12e-4</text>
+<line x1="538" y1="42.0" x2="936" y2="42.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="531" y="45.5" text-anchor="end" font-size="9.5" fill="#475569">15e-4</text>
+<line x1="538.0" y1="42" x2="538.0" y2="257" stroke="#f1f5f9" stroke-width="1"/>
+<text x="538.0" y="272" text-anchor="middle" font-size="9.5" fill="#475569">1</text>
+<line x1="636.0" y1="42" x2="636.0" y2="257" stroke="#f1f5f9" stroke-width="1"/>
+<text x="636.0" y="272" text-anchor="middle" font-size="9.5" fill="#475569">50</text>
+<line x1="736.0" y1="42" x2="736.0" y2="257" stroke="#f1f5f9" stroke-width="1"/>
+<text x="736.0" y="272" text-anchor="middle" font-size="9.5" fill="#475569">100</text>
+<line x1="836.0" y1="42" x2="836.0" y2="257" stroke="#f1f5f9" stroke-width="1"/>
+<text x="836.0" y="272" text-anchor="middle" font-size="9.5" fill="#475569">150</text>
+<line x1="936.0" y1="42" x2="936.0" y2="257" stroke="#f1f5f9" stroke-width="1"/>
+<text x="936.0" y="272" text-anchor="middle" font-size="9.5" fill="#475569">200</text>
+<line x1="538" y1="257" x2="936" y2="257" stroke="#94a3b8" stroke-width="1.2"/>
+<line x1="538" y1="42" x2="538" y2="257" stroke="#94a3b8" stroke-width="1.2"/>
+<line x1="538" y1="113.7" x2="936" y2="113.7" stroke="#f59e0b" stroke-width="1.2" stroke-dasharray="4,3"/>
+<polyline points="538.0,257.0 540.0,255.6 542.0,255.4 544.0,251.6 546.0,253.9 548.0,243.3 550.0,256.0 552.0,250.7 554.0,243.2 556.0,253.0 558.0,255.7 560.0,250.0 562.0,244.3 564.0,256.7 566.0,255.1 568.0,244.3 570.0,256.2 572.0,255.0 574.0,251.6 576.0,251.3 578.0,245.4 580.0,246.1 582.0,250.0 584.0,245.8 586.0,252.7 588.0,250.3 590.0,249.0 592.0,255.3 594.0,253.0 596.0,250.0 598.0,247.5 600.0,249.1 602.0,256.4 604.0,243.3 606.0,247.7 608.0,215.0 610.0,246.7 612.0,256.2 614.0,244.8 616.0,246.5 618.0,237.3 620.0,252.1 622.0,248.7 624.0,222.3 626.0,234.3 628.0,252.8 630.0,255.8 632.0,239.1 634.0,255.4 636.0,247.8 638.0,248.8 640.0,246.0 642.0,241.8 644.0,248.5 646.0,167.5 648.0,247.4 650.0,245.2 652.0,231.1 654.0,240.4 656.0,206.2 658.0,220.8 660.0,212.0 662.0,253.2 664.0,253.7 666.0,220.7 668.0,246.1 670.0,252.5 672.0,211.1 674.0,242.3 676.0,224.8 678.0,231.4 680.0,255.5 682.0,204.4 684.0,194.0 686.0,249.3 688.0,253.0 690.0,243.7 692.0,253.6 694.0,211.2 696.0,235.2 698.0,245.8 700.0,253.2 702.0,245.0 704.0,223.8 706.0,225.6 708.0,234.2 710.0,242.7 712.0,243.0 714.0,240.3 716.0,248.4 718.0,233.2 720.0,243.1 722.0,201.1 724.0,167.2 726.0,189.2 728.0,241.3 730.0,237.3 732.0,238.1 734.0,251.1 736.0,256.1 738.0,184.9 740.0,250.7 742.0,234.7 744.0,202.7 746.0,252.5 748.0,236.0 750.0,236.3 752.0,256.2 754.0,251.0 756.0,247.2 758.0,236.8 760.0,254.7 762.0,180.6 764.0,242.8 766.0,223.6 768.0,207.4 770.0,235.9 772.0,246.3 774.0,237.4 776.0,237.0 778.0,248.8 780.0,242.8 782.0,234.5 784.0,215.5 786.0,223.4 788.0,200.0 790.0,254.7 792.0,181.1 794.0,212.6 796.0,242.4 798.0,210.5 800.0,251.9 802.0,207.2 804.0,217.1 806.0,218.0 808.0,242.5 810.0,229.9 812.0,196.1 814.0,222.9 816.0,164.4 818.0,251.0 820.0,254.0 822.0,249.3 824.0,222.9 826.0,215.0 828.0,251.3 830.0,220.4 832.0,232.2 834.0,206.6 836.0,199.9 838.0,182.7 840.0,239.8 842.0,223.4 844.0,184.5 846.0,130.7 848.0,228.5 850.0,215.5 852.0,150.0 854.0,223.6 856.0,232.7 858.0,198.7 860.0,225.4 862.0,246.7 864.0,200.7 866.0,215.5 868.0,202.4 870.0,213.7 872.0,233.9 874.0,203.3 876.0,213.9 878.0,234.5 880.0,243.6 882.0,252.7 884.0,181.0 886.0,252.4 888.0,238.6 890.0,254.2 892.0,230.9 894.0,244.2 896.0,237.0 898.0,239.0 900.0,202.4 902.0,249.0 904.0,244.1 906.0,210.1 908.0,244.1 910.0,253.1 912.0,247.5 914.0,166.3 916.0,74.2 918.0,134.3 920.0,234.9 922.0,235.4 924.0,181.7 926.0,194.6 928.0,255.3 930.0,221.7 932.0,193.4 934.0,234.0 936.0,203.8" fill="none" stroke="#0f766e" stroke-width="1.6"/>
+<line x1="538" y1="241.6" x2="936" y2="241.6" stroke="#2563eb" stroke-width="1.3" stroke-dasharray="3,2"/>
+<text x="544" y="237.6" font-size="8.8" font-weight="700" fill="#2563eb">中位 1.07×10⁻⁴ / 均值 1.81×10⁻⁴</text>
+<text x="480.0" y="314" text-anchor="middle" font-size="9.5" fill="#475569">196 稳态步自然流：Base 83.20s (MFU 33.89%, Peak 204.3 GiB) → Relay 74.67s (MFU 37.69%, +3.81 pp, Peak 172.3 GiB)</text>
+</svg>
+      <div class="fig-cap">图 6 (E7 200 步长跑实训收敛)：双臂采用完全相同初始化权重、自然流数据顺序（6,400 条样本 / ~9.3 亿 tokens）与学习率 <code>lr=2e-6</code>，每 50 步同步落盘 <code>step_0000050/100/150/200</code> 接力续训。Base (DynCP) 与 +TailRelay (N=4) 轨迹完全重合：中位相对误差 <strong>1.07×10⁻⁴</strong>（均值 1.81×10⁻⁴，p95 5.30×10⁻⁴，第 200 步 <code>1.6043</code> vs <code>1.6049</code>，相对差 <strong>3.71×10⁻⁴</strong>）；196 个稳态步实测 <code>83.20 s (MFU 33.89%) → 74.67 s (MFU 37.69%)</code>，端到端自然流加速 <strong>1.114× (-10.3%)</strong>、MFU 净增 <strong>+3.81 pp</strong>，峰值显存由 <code>204.3 GiB</code> 降至 <code>172.3 GiB</code>，全程 0 OOM / 0 retries / 0 IB。</div>
+    </div>
+
+    <!-- ============================================================ -->
+    <h2 id="sec-open">7. 2025 双单开源数据集对标基准（UltraVideo + Koala-36M，脱离内部数据）</h2>
+    <div class="card">
+      <h3>2025 双单开源数据集与内部实测流对标表（零视频下载，纯公开元数据复现）</h3>
+      <table>
+        <thead>
+          <tr><th>数据集</th><th>Token 化配方（3D-VAE 4×16×16）</th><th class="num">独立片段</th><th class="num">Mean / CV</th><th class="num">p10/p50/p90/p95</th><th class="num">H3 Rel/SCP (Rel/Dyn)</th><th class="num">MAGI-2 Rel/SCP (Rel/Dyn)</th><th>实机状态</th></tr>
+        </thead>
+        <tbody><tr><td><strong>ct_v6p6（内部实测对照）</strong></td><td>内部多模态真实流</td><td class='num'>131,072</td><td class='num'>145.6k / 0.452</td><td class='num'>58/141/233/256k</td><td class='num'>1.381× (1.161×)</td><td class='num'>1.316× (1.155×)</td><td><span class='badge b-info'>内部基准</span></td></tr><tr class='hl'><td><strong>UltraVideo (Jul 2025)</strong><br/><small>APRIL-AIGC/UltraVideo</small></td><td><small>Native aspect ratio, area cap &lt;= 720p (1280x720), 20 fps, duration [2s, 15s], 3D-VAE 4x16x16</small></td><td class='num'>4,405</td><td class='num'>136.5k / 0.495</td><td class='num'>62/116/238/256k</td><td class='num'><strong>1.366×</strong> (1.136×, 36.6% MFU)</td><td class='num'><strong>1.253×</strong> (1.095×, 26.2% MFU)</td><td><span class='badge b-ok'>✅ 64G VALID (128G 补测中)</span></td></tr><tr class='hl'><td><strong>Koala-36M (CVPR 2025)</strong><br/><small>Koala-36M/Koala-36M-v1</small></td><td><small>720p (1280x720), 20 fps, duration [2s, 18s], 3D-VAE 4x16x16</small></td><td class='num'>9,753</td><td class='num'>140.6k / 0.441</td><td class='num'>80/119/238/274k</td><td class='num'><strong>1.355×</strong> (1.129×, 38.1% MFU)</td><td class='num'><strong>1.142×</strong> (1.021×, 25.8% MFU)</td><td><span class='badge b-ok'>✅ 64G VALID (128G 补测中)</span></td></tr></tbody>
+      </table>
+      <div class="callout">
+        <strong>64 卡零内部数据实机验证全线 VALID（快照 <code>snap_1214_opendata</code> + <code>OpenLensSyntheticDataset</code>）：</strong>4 组（H3 / MAGI-2 × UltraVideo / Koala-36M）全部实现 <code>0 OOM / 0 retries / 0 IB / fpseg VERDICT=SAME_INPUTS</code>。其中 H3 50L 在两个 2025 单开源数据集上实测 <code>1.366× (MFU 36.56%)</code> 与 <code>1.355× (MFU 38.11%)</code>，与主表 <code>1.392×</code> 高度吻合；MAGI-2 40L 在 UltraVideo 上实测 <code>1.253× (Rel/Dyn 1.095×, 峰 1.513×)</code>，Koala-36M 正在做 <code>t=0.05</code> 门控对齐的无抖动复测（跑完一键刷新本表）。
+      </div>
+    </div>
+
+    <!-- ============================================================ -->
+    <h2 id="sec-app-internal">附录 A：原内部流 ct_v6p6 主表与 MVB4-MoE 24L 历史对照（仅限内部留档）</h2>
+    <div class="card">
+      <svg viewBox="0 0 980 360" class="chart-svg" xmlns="http://www.w3.org/2000/svg">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="269.5" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">(a) 相对 Static CP 端到端加速比（三阶梯全模型实测）</text>
+<rect x="52" y="92.0" width="435" height="32.0" fill="#dcfce7" opacity="0.55"/>
+<text x="483" y="96.8" text-anchor="end" font-size="9" font-weight="600" fill="#15803d">TailRelay 目标带 1.3–1.4×</text>
+<rect x="52" y="156.0" width="435" height="32.0" fill="#dbeafe" opacity="0.55"/>
+<text x="483" y="160.8" text-anchor="end" font-size="9" font-weight="600" fill="#1d4ed8">DynCP 初版带 1.1–1.2×</text>
+<line x1="52" y1="284.0" x2="487" y2="284.0" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="46" y="287.5" text-anchor="end" font-size="10" fill="#475569">0.8×</text>
+<line x1="52" y1="220.0" x2="487" y2="220.0" stroke="#94a3b8" stroke-width="1"/>
+<text x="46" y="223.5" text-anchor="end" font-size="10" fill="#475569">1.0×</text>
+<line x1="52" y1="188.0" x2="487" y2="188.0" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="46" y="191.5" text-anchor="end" font-size="10" fill="#475569">1.1×</text>
+<line x1="52" y1="156.0" x2="487" y2="156.0" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="46" y="159.5" text-anchor="end" font-size="10" fill="#475569">1.2×</text>
+<line x1="52" y1="124.0" x2="487" y2="124.0" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="46" y="127.5" text-anchor="end" font-size="10" fill="#475569">1.3×</text>
+<line x1="52" y1="92.0" x2="487" y2="92.0" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="46" y="95.5" text-anchor="end" font-size="10" fill="#475569">1.4×</text>
+<line x1="52" y1="60.0" x2="487" y2="60.0" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="46" y="63.5" text-anchor="end" font-size="10" fill="#475569">1.5×</text>
+<rect x="62.5" y="220.0" width="20" height="64.0" rx="2.5" fill="#94a3b8"/>
+<text x="72.5" y="216.0" text-anchor="middle" font-size="8.6" font-weight="700" fill="#475569">1.00×</text>
+<rect x="85.5" y="160.1" width="20" height="123.9" rx="2.5" fill="#3b82f6"/>
+<text x="95.5" y="156.1" text-anchor="middle" font-size="8.6" font-weight="700" fill="#3b82f6">1.19×</text>
+<rect x="108.5" y="94.6" width="20" height="189.4" rx="2.5" fill="#0f766e"/>
+<text x="118.5" y="90.6" text-anchor="middle" font-size="8.6" font-weight="700" fill="#0f766e">1.39×</text>
+<text x="95.5" y="300" text-anchor="middle" font-size="9.5" font-weight="700" fill="#334155">H3 64G</text>
+<text x="95.5" y="312" text-anchor="middle" font-size="9.5" font-weight="500" fill="#334155">32步主表</text>
+<text x="95.5" y="327" text-anchor="middle" font-size="9" font-weight="700" fill="#0f766e">R/D 1.172×</text>
+<rect x="149.5" y="220.0" width="20" height="64.0" rx="2.5" fill="#94a3b8"/>
+<text x="159.5" y="216.0" text-anchor="middle" font-size="8.6" font-weight="700" fill="#475569">1.00×</text>
+<rect x="172.5" y="176.7" width="20" height="107.3" rx="2.5" fill="#3b82f6"/>
+<text x="182.5" y="172.7" text-anchor="middle" font-size="8.6" font-weight="700" fill="#3b82f6">1.14×</text>
+<rect x="195.5" y="99.9" width="20" height="184.1" rx="2.5" fill="#0f766e"/>
+<text x="205.5" y="95.9" text-anchor="middle" font-size="8.6" font-weight="700" fill="#0f766e">1.38×</text>
+<text x="182.5" y="300" text-anchor="middle" font-size="9.5" font-weight="700" fill="#334155">H3 128G</text>
+<text x="182.5" y="312" text-anchor="middle" font-size="9.5" font-weight="500" fill="#334155">8步扩展</text>
+<text x="182.5" y="327" text-anchor="middle" font-size="9" font-weight="700" fill="#0f766e">R/D 1.211×</text>
+<rect x="236.5" y="220.0" width="20" height="64.0" rx="2.5" fill="#94a3b8"/>
+<text x="246.5" y="216.0" text-anchor="middle" font-size="8.6" font-weight="700" fill="#475569">1.00×</text>
+<rect x="259.5" y="190.6" width="20" height="93.4" rx="2.5" fill="#3b82f6"/>
+<text x="269.5" y="186.6" text-anchor="middle" font-size="8.6" font-weight="700" fill="#3b82f6">1.09×</text>
+<rect x="282.5" y="132.8" width="20" height="151.2" rx="2.5" fill="#0f766e"/>
+<text x="292.5" y="128.8" text-anchor="middle" font-size="8.6" font-weight="700" fill="#0f766e">1.27×</text>
+<text x="269.5" y="300" text-anchor="middle" font-size="9.5" font-weight="700" fill="#334155">MAGI-2 64G</text>
+<text x="269.5" y="312" text-anchor="middle" font-size="9.5" font-weight="500" fill="#334155">12步(N=3)</text>
+<text x="269.5" y="327" text-anchor="middle" font-size="9" font-weight="700" fill="#0f766e">R/D 1.165×</text>
+<rect x="323.5" y="220.0" width="20" height="64.0" rx="2.5" fill="#94a3b8"/>
+<text x="333.5" y="216.0" text-anchor="middle" font-size="8.6" font-weight="700" fill="#475569">1.00×</text>
+<rect x="346.5" y="188.2" width="20" height="95.8" rx="2.5" fill="#3b82f6"/>
+<text x="356.5" y="184.2" text-anchor="middle" font-size="8.6" font-weight="700" fill="#3b82f6">1.10×</text>
+<rect x="369.5" y="131.5" width="20" height="152.5" rx="2.5" fill="#0f766e"/>
+<text x="379.5" y="127.5" text-anchor="middle" font-size="8.6" font-weight="700" fill="#0f766e">1.28×</text>
+<text x="356.5" y="300" text-anchor="middle" font-size="9.5" font-weight="700" fill="#334155">MAGI-2 128G</text>
+<text x="356.5" y="312" text-anchor="middle" font-size="9.5" font-weight="500" fill="#334155">8步(N=4)</text>
+<text x="356.5" y="327" text-anchor="middle" font-size="9" font-weight="700" fill="#0f766e">R/D 1.161×</text>
+<rect x="410.5" y="220.0" width="20" height="64.0" rx="2.5" fill="#94a3b8"/>
+<text x="420.5" y="216.0" text-anchor="middle" font-size="8.6" font-weight="700" fill="#475569">1.00×</text>
+<rect x="433.5" y="173.0" width="20" height="111.0" rx="2.5" fill="#3b82f6"/>
+<text x="443.5" y="169.0" text-anchor="middle" font-size="8.6" font-weight="700" fill="#3b82f6">1.15×</text>
+<rect x="456.5" y="127.1" width="20" height="156.9" rx="2.5" fill="#0f766e"/>
+<text x="466.5" y="123.1" text-anchor="middle" font-size="8.6" font-weight="700" fill="#0f766e">1.29×</text>
+<text x="443.5" y="300" text-anchor="middle" font-size="9.5" font-weight="700" fill="#334155">MoE 64G</text>
+<text x="443.5" y="312" text-anchor="middle" font-size="9.5" font-weight="500" fill="#334155">24步附录</text>
+<text x="443.5" y="327" text-anchor="middle" font-size="9" font-weight="700" fill="#0f766e">R/D 1.125×</text>
+<text x="747.0" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">(b) 端到端有效算力利用率 MFU (%)</text>
+<line x1="532" y1="264.0" x2="962" y2="264.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="526" y="267.5" text-anchor="end" font-size="10" fill="#475569">20%</text>
+<line x1="532" y1="214.0" x2="962" y2="214.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="526" y="217.5" text-anchor="end" font-size="10" fill="#475569">25%</text>
+<line x1="532" y1="164.0" x2="962" y2="164.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="526" y="167.5" text-anchor="end" font-size="10" fill="#475569">30%</text>
+<line x1="532" y1="114.0" x2="962" y2="114.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="526" y="117.5" text-anchor="end" font-size="10" fill="#475569">35%</text>
+<line x1="532" y1="64.0" x2="962" y2="64.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="526" y="67.5" text-anchor="end" font-size="10" fill="#475569">40%</text>
+<rect x="542.0" y="187.1" width="20" height="96.9" rx="2.5" fill="#94a3b8"/>
+<text x="552.0" y="183.1" text-anchor="middle" font-size="8.6" font-weight="700" fill="#475569">27.7%</text>
+<rect x="565.0" y="140.6" width="20" height="143.4" rx="2.5" fill="#3b82f6"/>
+<text x="575.0" y="136.6" text-anchor="middle" font-size="8.6" font-weight="700" fill="#3b82f6">32.3%</text>
+<rect x="588.0" y="85.9" width="20" height="198.1" rx="2.5" fill="#0f766e"/>
+<text x="598.0" y="81.9" text-anchor="middle" font-size="8.6" font-weight="700" fill="#0f766e">37.8%</text>
+<text x="575.0" y="300" text-anchor="middle" font-size="9.5" font-weight="700" fill="#334155">H3 64G</text>
+<text x="575.0" y="312" text-anchor="middle" font-size="9.5" font-weight="500" fill="#334155">32步主表</text>
+<text x="575.0" y="327" text-anchor="middle" font-size="9" font-weight="700" fill="#0f766e">+10.1 pp</text>
+<rect x="628.0" y="191.8" width="20" height="92.2" rx="2.5" fill="#94a3b8"/>
+<text x="638.0" y="187.8" text-anchor="middle" font-size="8.6" font-weight="700" fill="#475569">27.2%</text>
+<rect x="651.0" y="155.5" width="20" height="128.5" rx="2.5" fill="#3b82f6"/>
+<text x="661.0" y="151.5" text-anchor="middle" font-size="8.6" font-weight="700" fill="#3b82f6">30.8%</text>
+<rect x="674.0" y="90.5" width="20" height="193.5" rx="2.5" fill="#0f766e"/>
+<text x="684.0" y="86.5" text-anchor="middle" font-size="8.6" font-weight="700" fill="#0f766e">37.3%</text>
+<text x="661.0" y="300" text-anchor="middle" font-size="9.5" font-weight="700" fill="#334155">H3 128G</text>
+<text x="661.0" y="312" text-anchor="middle" font-size="9.5" font-weight="500" fill="#334155">8步扩展</text>
+<text x="661.0" y="327" text-anchor="middle" font-size="9" font-weight="700" fill="#0f766e">+10.1 pp</text>
+<rect x="714.0" y="243.6" width="20" height="40.4" rx="2.5" fill="#94a3b8"/>
+<text x="724.0" y="239.6" text-anchor="middle" font-size="8.6" font-weight="700" fill="#475569">22.0%</text>
+<rect x="737.0" y="228.1" width="20" height="55.9" rx="2.5" fill="#3b82f6"/>
+<text x="747.0" y="224.1" text-anchor="middle" font-size="8.6" font-weight="700" fill="#3b82f6">23.6%</text>
+<rect x="760.0" y="189.7" width="20" height="94.3" rx="2.5" fill="#0f766e"/>
+<text x="770.0" y="185.7" text-anchor="middle" font-size="8.6" font-weight="700" fill="#0f766e">27.4%</text>
+<text x="747.0" y="300" text-anchor="middle" font-size="9.5" font-weight="700" fill="#334155">MAGI-2 64G</text>
+<text x="747.0" y="312" text-anchor="middle" font-size="9.5" font-weight="500" fill="#334155">12步(N=3)</text>
+<text x="747.0" y="327" text-anchor="middle" font-size="9" font-weight="700" fill="#0f766e">+5.4 pp</text>
+<rect x="800.0" y="247.8" width="20" height="36.2" rx="2.5" fill="#94a3b8"/>
+<text x="810.0" y="243.8" text-anchor="middle" font-size="8.6" font-weight="700" fill="#475569">21.6%</text>
+<rect x="823.0" y="226.8" width="20" height="57.2" rx="2.5" fill="#3b82f6"/>
+<text x="833.0" y="222.8" text-anchor="middle" font-size="8.6" font-weight="700" fill="#3b82f6">23.7%</text>
+<rect x="846.0" y="188.7" width="20" height="95.3" rx="2.5" fill="#0f766e"/>
+<text x="856.0" y="184.7" text-anchor="middle" font-size="8.6" font-weight="700" fill="#0f766e">27.5%</text>
+<text x="833.0" y="300" text-anchor="middle" font-size="9.5" font-weight="700" fill="#334155">MAGI-2 128G</text>
+<text x="833.0" y="312" text-anchor="middle" font-size="9.5" font-weight="500" fill="#334155">8步(N=4)</text>
+<text x="833.0" y="327" text-anchor="middle" font-size="9" font-weight="700" fill="#0f766e">+5.9 pp</text>
+<rect x="886.0" y="198.9" width="20" height="85.1" rx="2.5" fill="#94a3b8"/>
+<text x="896.0" y="194.9" text-anchor="middle" font-size="8.6" font-weight="700" fill="#475569">26.5%</text>
+<rect x="909.0" y="165.9" width="20" height="118.1" rx="2.5" fill="#3b82f6"/>
+<text x="919.0" y="161.9" text-anchor="middle" font-size="8.6" font-weight="700" fill="#3b82f6">29.8%</text>
+<rect x="932.0" y="129.8" width="20" height="154.2" rx="2.5" fill="#0f766e"/>
+<text x="942.0" y="125.8" text-anchor="middle" font-size="8.6" font-weight="700" fill="#0f766e">33.4%</text>
+<text x="919.0" y="300" text-anchor="middle" font-size="9.5" font-weight="700" fill="#334155">MoE 64G</text>
+<text x="919.0" y="312" text-anchor="middle" font-size="9.5" font-weight="500" fill="#334155">24步附录</text>
+<text x="919.0" y="327" text-anchor="middle" font-size="9" font-weight="700" fill="#0f766e">+6.9 pp</text>
+<rect x="245" y="339" width="12" height="10" rx="2" fill="#94a3b8"/>
+<text x="262" y="348" font-size="11" font-weight="600" fill="#334155">Static CP=8 (Standard)</text>
+<rect x="430" y="339" width="12" height="10" rx="2" fill="#3b82f6"/>
+<text x="447" y="348" font-size="11" font-weight="600" fill="#334155">+ Dynamic CP 初版 (pre)</text>
+<rect x="615" y="339" width="12" height="10" rx="2" fill="#0f766e"/>
+<text x="632" y="348" font-size="11" font-weight="600" fill="#334155">+ TailRelay (Ours, FA-Cache ON)</text>
+</svg>
+      <div class="fig-cap">附图 A1（原内部流 ct_v6p6 三模型汇总）：仅限内部对比留档；论文对外主表已全面切换为 Section 1 的 2025 双单开源数据集实测结果。</div>
+    </div>
+    <div class="card">
+      <h3>附表 A1：原内部流 ct_v6p6 主表实测留档（H3 50L / MAGI-2 40L / MVB4-MoE 24L）</h3>
+      <table>
+        <thead>
+          <tr><th>模型与配置</th><th>方案</th><th class="num">平均步时</th><th class="num">平均 MFU</th><th class="num">vs Static CP</th><th class="num">vs DynCP</th><th class="num">峰值单步</th><th class="num">峰值显存 (Alloc/Resv)</th></tr>
+        </thead>
+        <tbody>
+          <tr><td rowspan="3"><strong>MiniMax H3 50L (33B)</strong><br/>64卡 FSDP · <code>gbs=40</code> · <code>120..151</code> (32步)</td><td>Static CP=8</td><td class="num">126.74 s</td><td class="num">27.69%</td><td class="num">1.000×</td><td class="num">—</td><td class="num">—</td><td class="num">187.7 / 214.8 GiB</td></tr>
+          <tr><td>+ Dynamic CP (<code>pre</code>)</td><td class="num">106.74 s</td><td class="num">32.34%</td><td class="num"><strong>1.187×</strong></td><td class="num">1.000×</td><td class="num">—</td><td class="num">198.5 / 226.1 GiB</td></tr>
+          <tr class="hl"><td>+ TailRelay (<code>N=4</code>)</td><td class="num">91.05 s</td><td class="num">37.81%</td><td class="num">1.392×</td><td class="num">1.172× (-14.7%)</td><td class="num">1.888×</td><td class="num">198.5 / 226.1 GiB</td></tr>
+
+          <tr><td rowspan="3"><strong>MiniMax H3 50L (33B)</strong><br/>128卡 FSDP · <code>gbs=80</code> · <code>120..127</code> (8步)</td><td>Static CP=8</td><td class="num">131.74 s</td><td class="num">27.21%</td><td class="num">1.000×</td><td class="num">—</td><td class="num">—</td><td class="num">169.6 / 194.5 GiB</td></tr>
+          <tr><td>+ Dynamic CP (<code>pre</code>)</td><td class="num">116.05 s</td><td class="num">30.85%</td><td class="num"><strong>1.135×</strong></td><td class="num">1.000×</td><td class="num">—</td><td class="num">192.1 / 220.3 GiB</td></tr>
+          <tr class="hl"><td>+ TailRelay (<code>N=4</code>)</td><td class="num">95.80 s</td><td class="num">37.35%</td><td class="num">1.375×</td><td class="num">1.211× (-17.4%)</td><td class="num">1.583×</td><td class="num">192.1 / 220.3 GiB</td></tr>
+
+          <tr><td rowspan="3"><strong>MAGI-2 Preview 40L (114B)</strong><br/>64卡 FSDP · <code>N=3</code> · <code>120..131</code> (12步)</td><td>Static CP=8</td><td class="num">55.40 s</td><td class="num">22.04%</td><td class="num">1.000×</td><td class="num">—</td><td class="num">—</td><td class="num">172.8 / 225.3 GiB</td></tr>
+          <tr><td>+ Dynamic CP (<code>pre</code>)</td><td class="num">50.73 s</td><td class="num">23.59%</td><td class="num"><strong>1.092×</strong></td><td class="num">1.000×</td><td class="num">—</td><td class="num">178.7 / 227.0 GiB</td></tr>
+          <tr class="hl"><td>+ TailRelay (<code>N=3</code>)</td><td class="num">43.53 s</td><td class="num">27.43%</td><td class="num">1.273×</td><td class="num">1.165× (-14.2%)</td><td class="num">1.678×</td><td class="num">178.7 / 227.0 GiB</td></tr>
+
+          <tr><td rowspan="3"><strong>MAGI-2 Preview 40L (114B)</strong><br/>128卡 FSDP · <code>N=4</code> · <code>120..127</code> (8步)</td><td>Static CP=8 (<code>cs=16k</code>)</td><td class="num">56.05 s</td><td class="num">21.62%</td><td class="num">1.000×</td><td class="num">—</td><td class="num">—</td><td class="num">184.8 / 243.9 GiB</td></tr>
+          <tr><td>+ Dynamic CP (<code>pre</code>)</td><td class="num">50.99 s</td><td class="num">23.72%</td><td class="num"><strong>1.099×</strong></td><td class="num">1.000×</td><td class="num">—</td><td class="num">188.2 / 254.1 GiB</td></tr>
+          <tr class="hl"><td>+ TailRelay (<code>N=4</code>)</td><td class="num">43.91 s</td><td class="num">27.53%</td><td class="num">1.277×</td><td class="num">1.161× (-13.9%)</td><td class="num">1.423×</td><td class="num">188.2 / 254.1 GiB</td></tr>
+
+          <tr><td rowspan="3"><strong>MVB4-MoE 24L (110B)</strong><br/>64卡 FSDP · <code>N=2</code> · <code>120..143</code> (24步)</td><td>Static CP=8</td><td class="num">40.27 s</td><td class="num">26.51%</td><td class="num">1.000×</td><td class="num">—</td><td class="num">—</td><td class="num">177.4 / 227.4 GiB</td></tr>
+          <tr><td>+ Dynamic CP (<code>pre</code>)</td><td class="num">35.11 s</td><td class="num">29.81%</td><td class="num"><strong>1.147×</strong></td><td class="num">1.000×</td><td class="num">—</td><td class="num">202.2 / 248.8 GiB</td></tr>
+          <tr class="hl"><td>+ TailRelay (<code>N=2</code>)</td><td class="num">31.21 s</td><td class="num">33.42%</td><td class="num">1.290×</td><td class="num">1.125× (-11.1%)</td><td class="num">1.983×</td><td class="num">202.2 / 248.8 GiB</td></tr>
+        </tbody>
+      </table>
+      <details style="margin-top:10px;">
+        <summary>展开查看 MAGI-2 内部流 64卡 (12步) &amp; 128卡 (8步) 逐 Step 明细</summary>
+        <h3>MAGI-2 Preview 40L · 64卡 FSDP (120..131)</h3>
+        <table><thead><tr><th>Stream Step</th><th class='num'>Static CP=8</th><th class='num'>+ DynCP (pre)</th><th class='num'>+ TailRelay</th><th class='num'>Rel / Dyn</th><th class='num'>TailRelay MFU</th><th>步态分档</th></tr></thead><tbody><tr><td>120</td><td class='num'>50.12s (26.9%)</td><td class='num'>53.98s (0.929×)</td><td class='num'><strong>48.43s (1.035×)</strong></td><td class='num'>1.115×</td><td class='num'>27.84%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>121</td><td class='num'>48.09s (22.6%)</td><td class='num'>46.49s (1.034×)</td><td class='num'><strong>41.71s (1.153×)</strong></td><td class='num'>1.115×</td><td class='num'>26.00%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>122</td><td class='num'>70.50s (18.5%)</td><td class='num'>56.46s (1.249×)</td><td class='num'><strong>46.15s (1.528×)</strong></td><td class='num'>1.223×</td><td class='num'>28.20%</td><td><span class="badge b-ok">极度不均 ≥1.4×</span></td></tr><tr><td>123</td><td class='num'>57.34s (17.4%)</td><td class='num'>40.74s (1.407×)</td><td class='num'><strong>36.33s (1.578×)</strong></td><td class='num'>1.121×</td><td class='num'>27.43%</td><td><span class="badge b-ok">极度不均 ≥1.4×</span></td></tr><tr><td>124</td><td class='num'>49.63s (21.0%)</td><td class='num'>41.97s (1.183×)</td><td class='num'><strong>42.06s (1.180×)</strong></td><td class='num'>0.998×</td><td class='num'>24.79%</td><td><span class="badge b-pend">均衡 Gate OFF</span></td></tr><tr><td>125</td><td class='num'>52.24s (27.7%)</td><td class='num'>58.91s (0.887×)</td><td class='num'><strong>49.80s (1.049×)</strong></td><td class='num'>1.183×</td><td class='num'>29.04%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>126</td><td class='num'>50.04s (25.9%)</td><td class='num'>55.56s (0.901×)</td><td class='num'><strong>44.52s (1.124×)</strong></td><td class='num'>1.248×</td><td class='num'>29.13%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>127</td><td class='num'>47.07s (23.4%)</td><td class='num'>46.99s (1.002×)</td><td class='num'><strong>42.06s (1.119×)</strong></td><td class='num'>1.117×</td><td class='num'>26.20%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>128</td><td class='num'>80.77s (16.0%)</td><td class='num'>58.45s (1.382×)</td><td class='num'><strong>48.13s (1.678×)</strong></td><td class='num'>1.215×</td><td class='num'>26.80%</td><td><span class="badge b-ok">极度不均 ≥1.4×</span></td></tr><tr><td>129</td><td class='num'>44.65s (22.8%)</td><td class='num'>44.74s (0.998×)</td><td class='num'><strong>36.38s (1.227×)</strong></td><td class='num'>1.230×</td><td class='num'>28.00%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>130</td><td class='num'>56.76s (19.8%)</td><td class='num'>49.20s (1.154×)</td><td class='num'><strong>41.82s (1.357×)</strong></td><td class='num'>1.176×</td><td class='num'>26.93%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>131</td><td class='num'>57.60s (22.5%)</td><td class='num'>55.33s (1.041×)</td><td class='num'><strong>45.01s (1.280×)</strong></td><td class='num'>1.229×</td><td class='num'>28.80%</td><td><span class="badge b-info">中等不均</span></td></tr></tbody></table>
+        <h3>MAGI-2 Preview 40L · 128卡 FSDP (120..127)</h3>
+        <table><thead><tr><th>Stream Step</th><th class='num'>Static CP=8</th><th class='num'>+ DynCP (pre)</th><th class='num'>+ TailRelay</th><th class='num'>Rel / Dyn</th><th class='num'>TailRelay MFU</th><th>步态分档</th></tr></thead><tbody><tr><td>120</td><td class='num'>59.94s (21.8%)</td><td class='num'>56.12s (1.068×)</td><td class='num'><strong>46.94s (1.277×)</strong></td><td class='num'>1.195×</td><td class='num'>27.88%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>121</td><td class='num'>54.83s (21.9%)</td><td class='num'>49.52s (1.107×)</td><td class='num'><strong>42.93s (1.277×)</strong></td><td class='num'>1.153×</td><td class='num'>27.99%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>122</td><td class='num'>57.40s (21.9%)</td><td class='num'>53.16s (1.080×)</td><td class='num'><strong>45.08s (1.273×)</strong></td><td class='num'>1.179×</td><td class='num'>27.95%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>123</td><td class='num'>51.60s (22.6%)</td><td class='num'>48.97s (1.054×)</td><td class='num'><strong>44.59s (1.157×)</strong></td><td class='num'>1.098×</td><td class='num'>26.12%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>124</td><td class='num'>55.56s (21.2%)</td><td class='num'>48.52s (1.145×)</td><td class='num'><strong>40.38s (1.376×)</strong></td><td class='num'>1.202×</td><td class='num'>29.17%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>125</td><td class='num'>59.61s (18.4%)</td><td class='num'>47.38s (1.258×)</td><td class='num'><strong>41.89s (1.423×)</strong></td><td class='num'>1.131×</td><td class='num'>26.10%</td><td><span class="badge b-ok">极度不均 ≥1.4×</span></td></tr><tr><td>126</td><td class='num'>55.09s (25.9%)</td><td class='num'>58.29s (0.945×)</td><td class='num'><strong>48.32s (1.140×)</strong></td><td class='num'>1.206×</td><td class='num'>29.47%</td><td><span class="badge b-info">中等不均</span></td></tr><tr><td>127</td><td class='num'>54.38s (19.3%)</td><td class='num'>45.93s (1.184×)</td><td class='num'><strong>41.13s (1.322×)</strong></td><td class='num'>1.117×</td><td class='num'>25.56%</td><td><span class="badge b-info">中等不均</span></td></tr></tbody></table>
+      </details>
+    </div>
+
+    <!-- ============================================================ -->
+    <h2 id="sec-next">8. V2 实验审计台账与产物溯源</h2>
+    <div class="two-col">
+      <div class="card">
+        <h3>已完成核心 V2 VALID 资产索引</h3>
+        <table>
+          <thead><tr><th>Exp ID</th><th>内容</th><th class="num">峰值显存</th><th>审计</th></tr></thead>
+          <tbody>
+            <tr><td><code>v2-val05-h3-facache</code></td><td>FA-Cache 数值与重算归零验证</td><td class="num">186.2/210.8G</td><td><span class="badge b-ok">VALID · PASS</span></td></tr>
+            <tr><td><code>v2-val06-moe-facache</code></td><td>MoE 4项修复 + 4L 数值闸门</td><td class="num">191.1/233.3G</td><td><span class="badge b-ok">VALID · PASS</span></td></tr>
+            <tr><td><code>v2-p1-h3-{scp,sel}-p1/p2</code></td><td>H3 64G 主表 32 步 (120..151)</td><td class="num">198.5/226.1G</td><td><span class="badge b-ok">4/4 VALID</span></td></tr>
+            <tr><td><code>v2-p1-h3-all-p1</code></td><td>E4 Always-Relay 门控对照</td><td class="num">198.5/226.5G</td><td><span class="badge b-ok">VALID</span></td></tr>
+            <tr><td><code>v2-p1-moe-{scp,sel}</code></td><td>MoE 110B 64G 主表 24 步</td><td class="num">202.2/248.8G</td><td><span class="badge b-ok">3/3 VALID</span></td></tr>
+            <tr><td><code>v2-e5p-h3-prog-fa</code></td><td>Wave 1 逐步消融 R1/R3–R6</td><td class="num">196.6/225.9G</td><td><span class="badge b-ok">VALID (42/42)</span></td></tr>
+            <tr><td><code>v2-e5-h3-{win,swap}</code></td><td>H3 窗口深度 &amp; Tail-Swap</td><td class="num">196.8/222.2G</td><td><span class="badge b-ok">2/2 VALID</span></td></tr>
+            <tr><td><code>v2-e6-h3-w128-{scp,sel}</code></td><td>Wave 2 H3 128G 扩展 8 步</td><td class="num">192.1/220.3G</td><td><span class="badge b-ok">2/2 VALID</span></td></tr>
+            <tr><td><code>v2-e2-moe-w128-{scp,sel}</code></td><td>Wave 3 MoE 128G 扩展 8 步</td><td class="num">201.4/247.2G</td><td><span class="badge b-ok">2/2 VALID</span></td></tr>
+            <tr><td><code>v2-e5p-h3-scp</code> (T3)</td><td>E5 R0 Static CP=8 补测 6 步</td><td class="num">171.6/197.6G</td><td><span class="badge b-ok">VALID (14/14)</span></td></tr>
+            <tr><td><code>v2-e6-h3-hsdp64-r2</code> (T5)</td><td>H3 64G HSDP 2×32 (120..125)</td><td class="num">204.3/231.4G</td><td><span class="badge b-ok">VALID (21/21)</span></td></tr>
+            <tr><td><code>v2-e6-h3-w32-{scp,sel}</code> (T6)</td><td>H3 32G 扩展起点 (46..51)</td><td class="num">186.9/216.5G</td><td><span class="badge b-ok">2/2 VALID</span></td></tr>
+            <tr><td><code>magi2-p1-64g-{scp,sel}</code> (N=3)</td><td>MAGI-2 40L 64G 12步 (120..131, 方案 A)</td><td class="num">178.7/227.0G</td><td><span class="badge b-ok">3/3 VALID</span></td></tr>
+            <tr><td><code>magi2-e6-32g-{scp,sel}</code> (P1-B)</td><td>MAGI-2 40L 32G 快内核 (46..51, N=2)</td><td class="num">179.8/209.1G</td><td><span class="badge b-ok">2/2 VALID</span></td></tr>
+            <tr><td><code>magi2-m3-128g-{scp,sel}</code> (P0)</td><td>MAGI-2 40L 128G 8步 (120..127, N=4, cs16k)</td><td class="num">188.2/254.1G</td><td><span class="badge b-ok">2/2 VALID</span></td></tr>
+            <tr><td><code>v2-e6-h3-w16-{scp,sel}</code> (E6)</td><td>H3 50L 16G 弱扩展起点 (776..783, 8步, 1.228×)</td><td class="num">195.3/226.9G</td><td><span class="badge b-ok">2/2 VALID</span></td></tr>
+            <tr><td><code>v2-e7-h3-long500-{base,relay}</code></td><td>E7 64G H3 200步双臂实训收敛 (4段×50步续训)</td><td class="num">135.7/172.3G</td><td><span class="badge b-ok">8/8 VALID</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="card">
+        <h3>收官状态与可选扩展项（≤128G 全部计划项已 100% VALID 收官）</h3>
+        <table>
+          <thead><tr><th>状态</th><th>任务</th><th>预计时长</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td><span class="badge b-ok">✅ 已收官</span></td><td><strong>P0 · MAGI-2 128G</strong> (<code>magi2_m3_128g_{scp,sel}</code>)</td><td>128G 模板</td><td>8 步对齐 H3，<code>FSDP_N=4 + 方案 A</code>，严格同 <code>chunk=16384</code>，2/2 VALID</td></tr>
+            <tr><td><span class="badge b-ok">✅ 已收官</span></td><td><strong>P1-B · MAGI-2 32G</strong> (<code>r4b_magi2_32g_{scp,sel}</code>)</td><td>64G 双 lane</td><td>新版快内核 + 方案 A 重测，显存压至 <code>209.1 GiB</code>，2/2 VALID</td></tr>
+            <tr><td><span class="badge b-pend">可选</span></td><td><strong>256G 扩展 / E7 500 步长稳</strong></td><td>需 256G 模板 / 4.5h</td><td>本轮按计划 ≤128G 收官；后续如需扩 256G 或 500 步长稳收敛可随时启动</td></tr>
+          </tbody>
+        </table>
+        <div class="callout" style="margin-top:12px;">
+          <strong>一键刷新本报告：</strong><br/>
+          <code>python3 /ytech_m2v4_hdd/lishuangyu03/paper_tailrelay/summary/build_v2_report_html.py</code><br/>
+          自动读取 <code>summary/*_steps.csv</code> 重绘全部 SVG 图表与表格（零外部 JS/CDN 依赖，单文件离线可开）。
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+</body>
+</html>

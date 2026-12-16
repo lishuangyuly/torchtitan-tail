@@ -1,0 +1,48 @@
+{
+  "ultravideo_2025": {
+    "s0": 43,
+    "pick": "43,43,44,45,46,47,48",
+    "max_tok_k": 139.0,
+    "full_128": {
+      "h3_dyn_s": 1.2187,
+      "h3_rel_d": 1.1387,
+      "h3_rel_s": 1.3877,
+      "magi2_rel_d": 1.1279,
+      "magi2_rel_s": 1.3167
+    },
+    "win_6": {
+      "h3_dyn_s": 1.2235,
+      "h3_rel_d": 1.1363,
+      "h3_rel_s": 1.3902,
+      "magi2_rel_d": 1.1296,
+      "magi2_rel_s": 1.3165
+    },
+    "workload_json_6st_raw": "configs/workloads/open_2025/ultravideo_2025_main_6st_g40_raw.json",
+    "workload_json_12st_raw": "configs/workloads/open_2025/ultravideo_2025_main_12st_g40_raw.json",
+    "workload_json_6st_96g": "configs/workloads/open_2025/ultravideo_2025_main_6st_g64_96g.json",
+    "workload_json_12st_96g": "configs/workloads/open_2025/ultravideo_2025_main_12st_g64_96g.json"
+  },
+  "koala36m_cvpr2025": {
+    "s0": 100,
+    "pick": "100,100,101,102,103,104,105",
+    "max_tok_k": 144.5,
+    "full_128": {
+      "h3_dyn_s": 1.1975,
+      "h3_rel_d": 1.1434,
+      "h3_rel_s": 1.3692,
+      "magi2_rel_d": 1.1299,
+      "magi2_rel_s": 1.2793
+    },
+    "win_6": {
+      "h3_dyn_s": 1.1984,
+      "h3_rel_d": 1.1435,
+      "h3_rel_s": 1.3704,
+      "magi2_rel_d": 1.1241,
+      "magi2_rel_s": 1.2964
+    },
+    "workload_json_6st_raw": "configs/workloads/open_2025/koala36m_2025_main_6st_g40_raw.json",
+    "workload_json_12st_raw": "configs/workloads/open_2025/koala36m_2025_main_12st_g40_raw.json",
+    "workload_json_6st_96g": "configs/workloads/open_2025/koala36m_2025_main_6st_g64_96g.json",
+    "workload_json_12st_96g": "configs/workloads/open_2025/koala36m_2025_main_12st_g64_96g.json"
+  }
+}
